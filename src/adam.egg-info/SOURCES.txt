@@ -1,9 +1,0 @@
-pyproject.toml
-src/adam/__init__.py
-src/adam.egg-info/PKG-INFO
-src/adam.egg-info/SOURCES.txt
-src/adam.egg-info/dependency_links.txt
-src/adam.egg-info/requires.txt
-src/adam.egg-info/top_level.txt
-src/adam/agents/__init__.py
-src/adam/tools/__init__.py
