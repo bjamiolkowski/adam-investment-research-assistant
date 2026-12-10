@@ -78,7 +78,8 @@ FINANCIAL_METRICS: dict[str, FinancialMetric] = {
     ),
     "capital_expenditures": FinancialMetric(
         tag="PaymentsToAcquirePropertyPlantAndEquipment",
-        description="Cash payments to acquire property, plant and equipment.",
+        description="Cash expenditures on property, equipment and productive assets.",
+        fallback_tags=("PaymentsToAcquireProductiveAssets",),
     ),
     "depreciation_and_amortization": FinancialMetric(
         tag="DepreciationDepletionAndAmortization",

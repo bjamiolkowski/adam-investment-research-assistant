@@ -2,6 +2,8 @@
 
 from datetime import date, timedelta
 
+from adam.tools.fundamental_data.financial_metrics import FINANCIAL_METRICS
+
 _ANNUAL_FORMS = frozenset({"10-K", "10-K/A"})
 _QUARTERLY_FORMS = frozenset({"10-Q", "10-Q/A"})
 _PERIODIC_FORMS = _ANNUAL_FORMS | _QUARTERLY_FORMS
@@ -10,6 +12,11 @@ _PERIOD_DURATION_RANGES = {
     "annual": (350, 380),
     "quarterly": (80, 100),
 }
+
+_CUMULATIVE_DURATION_RANGES = (
+    (170, 200),
+    (260, 290),
+)
 
 
 def extract_financial_fact(
@@ -200,8 +207,7 @@ def derive_quarterly_observations(
 
     period_ranges = (
         _PERIOD_DURATION_RANGES["quarterly"],
-        (170, 200),
-        (260, 290),
+        *_CUMULATIVE_DURATION_RANGES,
         _PERIOD_DURATION_RANGES["annual"],
     )
 
@@ -329,3 +335,278 @@ def derive_quarterly_observations(
             )
 
     return [results[end] for end in sorted(results)]
+
+
+def get_reporting_period_ends(
+    company_facts: dict,
+    period: str = "annual",
+) -> set[str]:
+    """Infer fiscal reporting dates from core financial observations.
+
+    Uses revenue, net income, and operating cash flow concepts
+    to identify reporting dates without additional SEC requests.
+
+    Args:
+        company_facts: SEC Company Facts document.
+        period: Reporting frequency, either annual or quarterly.
+
+    Returns:
+        Known reporting end dates in YYYY-MM-DD format.
+        The inferred fiscal calendar may be incomplete.
+
+    Raises:
+        ValueError: If the reporting period is unsupported.
+    """
+    if period not in _PERIOD_DURATION_RANGES:
+        raise ValueError(f"Unsupported reporting period: {period}")
+
+    if period == "annual":
+        allowed_forms = _ANNUAL_FORMS
+        duration_ranges = (_PERIOD_DURATION_RANGES["annual"],)
+    else:
+        allowed_forms = _PERIODIC_FORMS
+        duration_ranges = (
+            _PERIOD_DURATION_RANGES["quarterly"],
+            *_CUMULATIVE_DURATION_RANGES,
+            _PERIOD_DURATION_RANGES["annual"],
+        )
+
+    period_ends = set()
+
+    for metric in ("revenue", "net_income", "operating_cash_flow"):
+        definition = FINANCIAL_METRICS[metric]
+
+        for tag in (definition.tag, *definition.fallback_tags):
+            observations = extract_financial_fact(
+                company_facts,
+                tag=tag,
+                unit=definition.unit,
+                taxonomy=definition.taxonomy,
+            )
+
+            for observation in observations:
+                if (
+                    observation.get("form") not in allowed_forms
+                    or not observation.get("start")
+                    or not observation.get("end")
+                ):
+                    continue
+
+                start = date.fromisoformat(observation["start"])
+                end = date.fromisoformat(observation["end"])
+                duration = (end - start).days + 1
+
+                if any(
+                    minimum <= duration <= maximum
+                    for minimum, maximum in duration_ranges
+                ):
+                    period_ends.add(observation["end"])
+
+    return period_ends
+
+
+def process_financial_metric(
+    company_facts: dict,
+    metric: str,
+    period: str = "annual",
+    limit: int = 10,
+    period_end: str | None = None,
+    reporting_ends: set[str] | None = None,
+) -> dict:
+    """Retrieve and process observations for a defined financial metric.
+
+    Selects the appropriate processing method based on the metric
+    type. Alternative XBRL concepts are considered when the primary
+    concept has no matching observations.
+
+    Preserves source metadata and reports missing or ambiguous
+    observations without substituting unavailable values with zeros.
+
+    Args:
+        company_facts: SEC Company Facts document.
+        metric: Financial metric defined in FINANCIAL_METRICS.
+        period: Reporting frequency, either annual or quarterly.
+        limit: Maximum number of recent reporting periods.
+        period_end: Optional exact observation end date.
+        reporting_ends: Previously inferred fiscal reporting dates.
+
+    Returns:
+        Financial observations, metric metadata, missing reporting
+        dates, and relevant warnings.
+
+    Raises:
+        ValueError: If the metric, period, limit, or date is invalid.
+    """
+    if metric not in FINANCIAL_METRICS:
+        raise ValueError(f"Unsupported financial metric: {metric}")
+
+    if period not in _PERIOD_DURATION_RANGES:
+        raise ValueError(f"Unsupported reporting period: {period}")
+
+    if limit <= 0:
+        raise ValueError("Limit must be positive.")
+
+    if period_end is not None:
+        if date.fromisoformat(period_end).isoformat() != period_end:
+            raise ValueError("period_end must use YYYY-MM-DD format.")
+
+    definition = FINANCIAL_METRICS[metric]
+
+    warnings = []
+    results = []
+    selected_tag = None
+    expected_ends = set()
+
+    is_share_count = metric == "shares_outstanding"
+
+    if not is_share_count:
+        if reporting_ends is None:
+            reporting_ends = get_reporting_period_ends(
+                company_facts, period
+            )
+
+        if not reporting_ends:
+            warnings.append(
+                "Fiscal reporting dates could not be inferred."
+            )
+
+    for tag in (definition.tag, *definition.fallback_tags):
+        observations = extract_financial_fact(
+            company_facts,
+            tag=tag,
+            unit=definition.unit,
+            taxonomy=definition.taxonomy,
+        )
+
+        if not observations:
+            continue
+
+        if is_share_count:
+            allowed_forms = (
+                _ANNUAL_FORMS
+                if period == "annual"
+                else _PERIODIC_FORMS
+            )
+
+            records = [
+                observation
+                for observation in observations
+                if observation.get("form") in allowed_forms
+                and observation.get("end")
+                and not observation.get("start")
+            ]
+
+            records = sorted(
+                _deduplicate_financial_observations(records),
+                key=lambda observation: observation["end"],
+            )
+
+        elif definition.metric_type == "instant":
+            records = filter_financial_observations(
+                observations,
+                period=period,
+                limit=len(observations),
+                period_ends=reporting_ends,
+            )
+
+        elif (
+            definition.metric_type == "additive"
+            and period == "quarterly"
+        ):
+            records = derive_quarterly_observations(observations)
+
+        else:
+            records = filter_financial_observations(
+                observations,
+                period=period,
+                limit=len(observations),
+            )
+
+        if period_end is not None:
+            expected_ends = {period_end}
+        elif is_share_count:
+            expected_ends = {
+                record["end"] for record in records[-limit:]
+            }
+        else:
+            available_ends = (reporting_ends or set()) | {
+                record["end"] for record in records
+            }
+
+            expected_ends = set(sorted(available_ends)[-limit:])
+
+        records = [
+            record
+            for record in records
+            if record["end"] in expected_ends
+        ]
+
+        if records:
+            results = records
+            selected_tag = tag
+            break
+
+    if selected_tag is not None and selected_tag != definition.tag:
+        warnings.append(
+            f"Alternative XBRL concept used: {selected_tag}. "
+            "Economic equivalence to the primary concept "
+            "has not been established."
+        )
+
+    # Exclude ambiguous observations sharing the same end date.
+    records_by_end = {}
+
+    for record in results:
+        records_by_end.setdefault(record["end"], []).append(record)
+
+    results = [
+        records[0]
+        for records in records_by_end.values()
+        if len(records) == 1
+    ]
+
+    if any(len(records) > 1 for records in records_by_end.values()):
+        warnings.append("Ambiguous financial observations excluded.")
+
+    if period_end is not None:
+        expected_ends = {period_end}
+    elif not expected_ends and reporting_ends:
+        expected_ends = set(sorted(reporting_ends)[-limit:])
+
+    missing_period_ends = sorted(
+        expected_ends - {record["end"] for record in results}
+    )
+
+    if missing_period_ends:
+        warnings.append("Missing financial reporting periods.")
+
+    if not results:
+        warnings.append("No matching financial observations available.")
+    elif period_end is None and len(results) < limit:
+        warnings.append("Incomplete financial history.")
+
+    if metric in {"diluted_eps", "shares_outstanding"}:
+        warnings.append(
+            "Historical values may not be comparable across stock splits."
+        )
+
+    if is_share_count:
+        warnings.append(
+            "Share count dates may differ from fiscal period ends "
+            "and may not represent all share classes."
+        )
+
+    return {
+        "metric": metric,
+        "description": definition.description,
+        "xbrl_tag": selected_tag,
+        "taxonomy": definition.taxonomy,
+        "unit": definition.unit,
+        "metric_type": definition.metric_type,
+        "period": period,
+        "requested_period_end": period_end,
+        "observation_count": len(results),
+        "observations": results,
+        "missing_period_ends": missing_period_ends,
+        "warnings": warnings,
+    }
