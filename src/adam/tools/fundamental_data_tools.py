@@ -1,4 +1,5 @@
 import os
+from datetime import date
 from functools import lru_cache
 from threading import Lock
 from time import monotonic, sleep
@@ -11,10 +12,8 @@ from adam.config import (
     SEC_EDGAR_TIMEOUT,
 )
 
-"""
-SEC allows up to 10 requests per second. 
-Limit requests to 8 per second to maintain a safety margin.
-"""
+# SEC allows up to 10 requests per second.
+# Limit requests to 8 per second to maintain a safety margin.
 _SEC_REQUEST_INTERVAL = 0.125
 _SEC_REQUEST_LOCK = Lock()
 _last_sec_request = 0.0
@@ -33,6 +32,7 @@ def _sec_get(url: str) -> httpx.Response:
         "User-Agent": user_agent,
         "Accept-Encoding": "gzip, deflate",
     }
+
     # Serialize requests to enforce the rate limit across threads.
     with _SEC_REQUEST_LOCK:
         delay = _SEC_REQUEST_INTERVAL - (monotonic() - _last_sec_request)
@@ -65,11 +65,13 @@ def _ticker_directory(time_bucket: int) -> dict:
 
 def _resolve_cik_from_ticker(ticker: str) -> str:
     """Resolve a stock ticker to a ten-digit SEC CIK."""
+
     # SEC uses hyphens for share-class tickers.
     ticker = ticker.strip().upper().replace(".", "-")
 
     if not ticker:
         raise ValueError("Ticker cannot be empty.")
+    
     # Refresh the ticker directory when a new hourly time bucket begins.
     companies = _ticker_directory(int(monotonic() // 3600))
 
@@ -108,3 +110,88 @@ def _extract_financial_fact(
     units = tag_data.get("units", {})
 
     return units.get(unit, [])
+
+
+def _deduplicate_financial_observations(
+    observations: list[dict],
+) -> list[dict]:
+    """Keep the latest filed observation for each financial period."""
+    unique_observations = {}
+
+    for observation in observations:
+        key = (observation.get("start"), observation["end"])
+
+        # Prefer the most recently filed value to account for restatements.
+        if (
+            key not in unique_observations
+            or observation.get("filed", "") > unique_observations[key].get("filed", "")
+        ):
+            unique_observations[key] = observation
+
+    return list(unique_observations.values())
+
+
+def _filter_financial_observations(
+    observations: list[dict],
+    period: str = "annual",
+    limit: int = 10,
+    period_ends: set[str] | None = None,
+) -> list[dict]:
+    """Filter and deduplicate financial observations by reporting period."""
+    if period not in {"annual", "quarterly"}:
+        raise ValueError(f"Unsupported reporting period: {period}")
+
+    if limit <= 0:
+        raise ValueError("Limit must be positive.")
+
+    # Allow for variations in fiscal year and quarter lengths.
+    if period == "annual":
+        allowed_forms = {"10-K", "10-K/A"}
+        min_days, max_days = 350, 380
+    else:
+        allowed_forms = {"10-Q", "10-Q/A"}
+        min_days, max_days = 80, 100
+
+    if period_ends is not None:
+        allowed_forms = {"10-K", "10-K/A", "10-Q", "10-Q/A"}
+
+    period_observations = []
+
+    for observation in observations:
+        if observation.get("form") not in allowed_forms:
+            continue
+
+        if not observation.get("end"):
+            continue
+
+        if period_ends is not None and observation["end"] not in period_ends:
+            continue
+
+        # Align point-in-time balance sheet facts with selected reporting dates.
+        if not observation.get("start"):
+            if (
+                period_ends is not None
+                and observation["end"] in period_ends
+            ):
+                period_observations.append(observation)
+
+            continue
+
+        start = date.fromisoformat(observation["start"])
+        end = date.fromisoformat(observation["end"])
+
+        duration = (end - start).days + 1
+
+        if min_days <= duration <= max_days:
+            period_observations.append(observation)
+
+    unique_observations = _deduplicate_financial_observations(
+        period_observations
+    )
+
+    sorted_observations = sorted(
+        unique_observations,
+        key=lambda observation: observation["end"],
+    )
+
+    return sorted_observations[-limit:]
