@@ -6,8 +6,9 @@ from pathlib import Path
 load_dotenv()
 
 # LLM configuration
-DEFAULT_LLM_PROVIDER = "ollama"
-LLM_TEMPERATURE = 0.0
+DEFAULT_LLM_PROVIDER = os.getenv("LLM_PROVIDER", "openai")
+LLM_MODEL = os.getenv("LLM_MODEL", "gpt-4.1-mini")
+LLM_TEMPERATURE = float(os.getenv("LLM_TEMPERATURE", "0.0"))
 
 # Ollama configuration
 OLLAMA_BASE_URL = os.getenv(
