@@ -24,3 +24,6 @@ htmlcov/
 # IDE
 .vscode/
 .idea/
+
+# Local application data
+/data/
