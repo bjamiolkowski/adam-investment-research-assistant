@@ -1,6 +1,7 @@
-"""Client for retrieving company financial data from SEC EDGAR."""
+"""Client for retrieving financial data and filings from SEC EDGAR."""
 
 import os
+import re
 from functools import lru_cache
 from threading import Lock
 from time import monotonic, sleep
@@ -8,6 +9,7 @@ from time import monotonic, sleep
 import httpx
 
 from adam.config import (
+    SEC_EDGAR_ARCHIVES_URL,
     SEC_EDGAR_BASE_URL,
     SEC_EDGAR_TICKERS_URL,
     SEC_EDGAR_TIMEOUT,
@@ -75,6 +77,12 @@ def _request_json(url: str) -> dict:
     return _sec_get(url).json()
 
 
+def _validate_cik(cik: str) -> None:
+    """Validate a zero-padded SEC company identifier."""
+    if not re.fullmatch(r"[0-9]{10}", cik):
+        raise ValueError("CIK must contain exactly ten digits.")
+
+
 @lru_cache(maxsize=1)
 def _ticker_directory(time_bucket: int) -> dict:
     """Retrieve and cache the SEC company ticker directory.
@@ -86,7 +94,7 @@ def _ticker_directory(time_bucket: int) -> dict:
     return _request_json(SEC_EDGAR_TICKERS_URL)
 
 
-def _resolve_cik_from_ticker(ticker: str) -> str:
+def resolve_cik_from_ticker(ticker: str) -> str:
     """Resolve a stock ticker to a ten-digit SEC company identifier.
 
     Normalizes the ticker to match SEC naming conventions and
@@ -142,6 +150,97 @@ def get_company_facts(ticker: str) -> dict:
         SEC Company Facts document containing company metadata,
         XBRL concepts, reporting units, and financial observations.
     """
-    cik = _resolve_cik_from_ticker(ticker)
+    cik = resolve_cik_from_ticker(ticker)
 
     return _cached_company_facts(cik, int(monotonic() // 300))
+
+
+def get_company_submissions(cik: str) -> dict:
+    """Retrieve company metadata and SEC filing history.
+
+    Args:
+        cik: Zero-padded ten-digit SEC company identifier.
+
+    Returns:
+        Company submissions document containing metadata,
+        recent filings, and references to historical filing files.
+
+    Raises:
+        ValueError: If the CIK is invalid.
+    """
+    _validate_cik(cik)
+
+    url = f"{SEC_EDGAR_BASE_URL}/submissions/CIK{cik}.json"
+
+    return _request_json(url)
+
+
+def get_submission_history(cik: str, filename: str) -> dict:
+    """Retrieve an additional historical SEC submissions file.
+
+    Args:
+        cik: Zero-padded ten-digit SEC company identifier.
+        filename: Historical filename referenced in company submissions.
+
+    Returns:
+        Historical filing records.
+
+    Raises:
+        ValueError: If the CIK or filename is invalid.
+    """
+    _validate_cik(cik)
+
+    pattern = rf"CIK{cik}-submissions-[0-9]+\.json"
+
+    if not re.fullmatch(pattern, filename):
+        raise ValueError("Invalid SEC submissions filename.")
+
+    url = f"{SEC_EDGAR_BASE_URL}/submissions/{filename}"
+
+    return _request_json(url)
+
+
+def download_filing(
+    cik: str,
+    accession_number: str,
+    primary_document: str,
+) -> tuple[str, bytes]:
+    """Download the primary HTML document of an SEC filing.
+
+    Args:
+        cik: Zero-padded ten-digit SEC company identifier.
+        accession_number: SEC filing accession number.
+        primary_document: Primary HTML document filename.
+
+    Returns:
+        Tuple containing the source URL and original document bytes.
+
+    Raises:
+        ValueError: If the filing identifiers are invalid or the
+            primary document is not a supported HTML filename.
+    """
+    _validate_cik(cik)
+
+    if not re.fullmatch(
+        r"[0-9]{10}-[0-9]{2}-[0-9]{6}",
+        accession_number,
+    ):
+        raise ValueError("Invalid SEC accession number.")
+
+    if not re.fullmatch(
+        r"[A-Za-z0-9][A-Za-z0-9._-]*\.html?",
+        primary_document,
+        flags=re.IGNORECASE,
+    ):
+        raise ValueError("Invalid primary HTML document filename.")
+
+    accession_path = accession_number.replace("-", "")
+
+    url = (
+        f"{SEC_EDGAR_ARCHIVES_URL}/{int(cik)}/"
+        f"{accession_path}/{primary_document}"
+    )
+
+    response = _sec_get(url)
+
+    return url, response.content

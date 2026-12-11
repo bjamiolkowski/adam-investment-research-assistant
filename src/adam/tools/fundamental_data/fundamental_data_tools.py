@@ -5,7 +5,7 @@ from typing import Literal
 from langchain_core.tools import tool
 
 from adam.tools.fundamental_data.financial_metrics import FINANCIAL_METRICS
-from adam.tools.fundamental_data.sec_edgar_client import get_company_facts
+from adam.clients.sec_edgar_client import get_company_facts
 from adam.tools.fundamental_data.xbrl_processing import (
     get_reporting_period_ends,
     process_financial_metric,

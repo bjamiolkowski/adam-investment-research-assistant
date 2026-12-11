@@ -1,7 +1,9 @@
+"""Application configuration for A.D.A.M."""
+
 import os
+from pathlib import Path
 
 from dotenv import load_dotenv
-from pathlib import Path
 
 load_dotenv()
 
@@ -22,10 +24,9 @@ TWELVE_DATA_TIMEOUT = 10.0
 # SEC EDGAR configuration
 SEC_EDGAR_BASE_URL = "https://data.sec.gov"
 SEC_EDGAR_TICKERS_URL = "https://www.sec.gov/files/company_tickers.json"
+SEC_EDGAR_ARCHIVES_URL = "https://www.sec.gov/Archives/edgar/data"
 SEC_EDGAR_TIMEOUT = 30.0
 
+# RAG configuration
 DEFAULT_EMBEDDING_MODEL = "text-embedding-3-small"
-
 FILING_INDEX_DIR = Path("data/filings")
-
-
