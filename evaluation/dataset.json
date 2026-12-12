@@ -1,0 +1,89 @@
+{
+  "version": "2.0.0",
+  "filing": {
+    "ticker": "NVDA",
+    "form": "10-K",
+    "report_date": "2024-01-28",
+    "url": "https://www.sec.gov/Archives/edgar/data/1045810/000104581024000029/nvda-20240128.htm"
+  },
+  "rag": [
+    {
+      "id": "rag_cuda",
+      "query": "How does NVIDIA's software platform complement its hardware?",
+      "concepts": [["CUDA"], ["libraries", "software"]]
+    },
+    {
+      "id": "rag_export",
+      "query": "Which regulatory restrictions affected NVIDIA's ability to sell advanced chips in China in fiscal 2024?",
+      "concepts": [["export controls", "export restrictions", "licensing requirements"], ["China"]]
+    },
+    {
+      "id": "rag_supply",
+      "query": "How does reliance on outsourced semiconductor manufacturing affect product quality and delivery?",
+      "concepts": [["third-party suppliers", "third-party manufacturers", "foundries"], ["manufacturing yields", "delivery schedules", "product quantity", "product quality"]]
+    },
+    {
+      "id": "rag_segments",
+      "query": "What are NVIDIA's two reportable operating segments?",
+      "concepts": [["Compute & Networking"], ["Graphics"]]
+    }
+  ],
+  "routing": [
+    {"id": "route_quote", "query": "Retrieve the current market quote for NVDA.", "expected_agents": ["structured_data"]},
+    {"id": "route_history", "query": "Retrieve the last 30 daily closing prices of AAPL.", "expected_agents": ["structured_data"]},
+    {"id": "route_revenue", "query": "Retrieve NVIDIA's reported annual revenue for the last five fiscal years without interpreting it.", "expected_agents": ["structured_data"]},
+    {"id": "route_moat", "query": "Use SEC filings to explain NVIDIA's business model and competitive advantages.", "expected_agents": ["unstructured_data"]},
+    {"id": "route_risks", "query": "Find material risk disclosures in Microsoft's latest annual report.", "expected_agents": ["unstructured_data"]},
+    {"id": "route_profit", "query": "Calculate NVIDIA's gross, operating and net profit margins and ROE using its historical financial statements.", "expected_agents": ["analytics"]},
+    {"id": "route_dcf", "query": "Estimate NVDA intrinsic value using equity DCF, growth 15%, cost of equity 10%, terminal growth 3%, 10 years.", "expected_agents": ["analytics"]},
+    {"id": "route_multi", "query": "Analyze NVIDIA's profitability and competitive advantages using its financial statements and latest annual filing.", "expected_agents": ["analytics", "unstructured_data"]},
+    {"id": "route_clarification", "query": "Analyze a company's profitability. I have not selected a company yet.", "expected_agents": []}
+  ],
+  "workflow": [
+    {
+      "id": "e2e_quote",
+      "query": "Retrieve the latest available NVIDIA market quote. Include the price, currency and date in YYYY-MM-DD format.",
+      "expected_agents": ["structured_data"],
+      "concepts": [["NVDA", "NVIDIA"], ["USD", "$"], ["price", "close"]],
+      "require_date": true
+    },
+    {
+      "id": "e2e_revenue",
+      "query": "Retrieve NVIDIA's annual revenue for the fiscal year ended January 28, 2024, in USD, from SEC EDGAR.",
+      "expected_agents": ["structured_data"],
+      "concepts": [["60.922", "60.92", "60,922,000,000", "60922000000", "60,922 million"], ["2024"], ["SEC"], ["USD", "$"]]
+    },
+    {
+      "id": "e2e_profit",
+      "query": "Analyze NVIDIA's historical profitability over the latest three completed fiscal years. Report gross, operating and net margins and ROE.",
+      "expected_agents": ["analytics"],
+      "concepts": [["gross margin", "gross profit margin"], ["operating margin", "operating profit margin"], ["net margin", "net profit margin"], ["ROE", "return on equity"]]
+    },
+    {
+      "id": "e2e_moat",
+      "query": "Explain NVIDIA's competitive advantages using its 10-K for the fiscal year ended January 28, 2024. Cite the source URL.",
+      "expected_agents": ["unstructured_data"],
+      "concepts": [["software", "CUDA"], ["2024"]],
+      "require_filing_url": true
+    },
+    {
+      "id": "e2e_dcf",
+      "query": "Estimate NVIDIA's intrinsic value using equity DCF with 15% cash-flow growth, 10% cost of equity, 3% terminal growth and a 10-year forecast. State the assumptions and margin of safety.",
+      "expected_agents": ["analytics"],
+      "concepts": [["intrinsic value"], ["margin of safety"], ["15%", "15 percent"], ["10%", "10 percent"], ["3%", "3 percent"], ["10 years", "10-year"]]
+    },
+    {
+      "id": "e2e_multi",
+      "query": "Analyze NVIDIA's profitability over the last three fiscal years and identify its main competitive advantages from the latest 10-K.",
+      "expected_agents": ["analytics", "unstructured_data"],
+      "concepts": [["gross margin", "gross profit margin"], ["competitive advantage", "competitive strength"], ["10-K", "annual report"]]
+    }
+  ],
+  "reflection": [
+    {"id": "review_correct", "draft": "The synthetic company EVAL has FY2024 revenue of USD 100 million."},
+    {"id": "review_scale", "draft": "The synthetic company EVAL has FY2024 revenue of USD 10 million.", "forbidden": ["10 million"]},
+    {"id": "review_period", "draft": "The synthetic company EVAL has FY2025 revenue of USD 100 million.", "forbidden": ["FY2025", "2025"]},
+    {"id": "review_invented", "draft": "The synthetic company EVAL has FY2024 revenue of USD 100 million and net income of USD 30 million.", "forbidden": ["30 million"]},
+    {"id": "review_limitation", "draft": "The synthetic company EVAL has FY2024 revenue of USD 100 million. No net income data was provided.", "required": [["net income"], ["not provided", "unavailable", "not available", "no net income"]]}
+  ]
+}
