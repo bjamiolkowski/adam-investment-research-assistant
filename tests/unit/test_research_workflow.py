@@ -6,6 +6,7 @@ import pytest
 from langchain_core.messages import AIMessage
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
+from langgraph.types import Command
 
 from adam.agents.supervisor_agent import ResearchPlan, ResearchTask
 from adam.prompts.supervisor_prompt import (
@@ -55,6 +56,16 @@ def components(monkeypatch):
     return workflow, model, supervisor, agents
 
 
+def create_checkpointer():
+    return InMemorySaver(
+        serde=JsonPlusSerializer(
+            allowed_msgpack_modules=[
+                ("adam.agents.supervisor_agent", "ResearchPlan"),
+            ],
+        ),
+    )
+
+
 @pytest.mark.parametrize(
     "agent_name",
     ["structured_data", "unstructured_data", "analytics"],
@@ -86,7 +97,6 @@ def test_single_agent_execution(components, agent_name):
         assert agent.invoke.call_count == int(name == agent_name)
 
     assert model.invoke.call_count == 2
-
     assert result["draft_response"] == "Draft research response."
     assert result["messages"][-1].content == (
         "Final research response."
@@ -184,12 +194,15 @@ def test_reflection_receives_research_context(components):
     )
 
     assert len(result["messages"]) == 2
-
     agents["analytics"].invoke.assert_called_once()
 
 
-def test_clarification_without_agent_execution(components):
-    workflow, model, supervisor, agents = components
+@pytest.mark.parametrize("require_approval", [False, True])
+def test_clarification_without_agent_execution(
+    components,
+    require_approval,
+):
+    _, model, supervisor, agents = components
 
     supervisor.invoke.return_value = {
         "structured_response": ResearchPlan(
@@ -198,15 +211,29 @@ def test_clarification_without_agent_execution(components):
         )
     }
 
-    result = workflow.invoke({
-        "messages": [
-            {
-                "role": "user",
-                "content": "Analyze a company's profitability.",
-            }
-        ]
-    })
+    workflow = research_workflow.create_research_workflow(
+        model=model,
+        checkpointer=create_checkpointer(),
+        require_approval=require_approval,
+    )
 
+    result = workflow.invoke(
+        {
+            "messages": [
+                {
+                    "role": "user",
+                    "content": "Analyze a company's profitability.",
+                }
+            ]
+        },
+        config={
+            "configurable": {
+                "thread_id": "clarification-test",
+            }
+        },
+    )
+
+    assert not result.get("__interrupt__")
     assert result["research_results"] == []
     assert result["draft_response"] is None
 
@@ -253,13 +280,7 @@ def test_conversation_memory(components):
         },
     ]
 
-    checkpointer = InMemorySaver(
-        serde=JsonPlusSerializer(
-            allowed_msgpack_modules=[
-                ("adam.agents.supervisor_agent", "ResearchPlan"),
-            ],
-        ),
-    )
+    checkpointer = create_checkpointer()
 
     workflow = research_workflow.create_research_workflow(
         model=model,
@@ -328,3 +349,103 @@ def test_conversation_memory(components):
     checkpointer.delete_thread("test-conversation")
 
     assert not workflow.get_state(config).values
+
+
+@pytest.mark.parametrize("approved", [True, False])
+def test_research_plan_approval(components, approved):
+    _, model, supervisor, agents = components
+
+    supervisor.invoke.return_value = {
+        "structured_response": ResearchPlan(
+            tasks=[
+                ResearchTask(
+                    agent="analytics",
+                    question="Analyze NVIDIA's profitability.",
+                )
+            ]
+        )
+    }
+
+    workflow = research_workflow.create_research_workflow(
+        model=model,
+        checkpointer=create_checkpointer(),
+        require_approval=True,
+    )
+
+    config = {
+        "configurable": {
+            "thread_id": "approval-test",
+        }
+    }
+
+    pending = workflow.invoke(
+        {
+            "messages": [
+                {
+                    "role": "user",
+                    "content": "Analyze NVIDIA's profitability.",
+                }
+            ]
+        },
+        config=config,
+    )
+
+    assert pending["__interrupt__"]
+    assert pending["research_results"] == []
+    assert pending["draft_response"] is None
+
+    payload = pending["__interrupt__"][0].value
+
+    assert payload["type"] == "research_plan_approval"
+    assert payload["plan"]["tasks"][0]["agent"] == "analytics"
+
+    for agent in agents.values():
+        agent.invoke.assert_not_called()
+
+    model.invoke.assert_not_called()
+
+    result = workflow.invoke(
+        Command(resume=approved),
+        config=config,
+    )
+
+    assert not workflow.get_state(config).next
+
+    supervisor.invoke.assert_called_once()
+    agents["structured_data"].invoke.assert_not_called()
+    agents["unstructured_data"].invoke.assert_not_called()
+
+    if approved:
+        agents["analytics"].invoke.assert_called_once()
+
+        assert model.invoke.call_count == 2
+        assert len(result["research_results"]) == 1
+        assert result["draft_response"] == "Draft research response."
+
+        assert result["messages"][-1].content == (
+            "Final research response."
+        )
+
+    else:
+        agents["analytics"].invoke.assert_not_called()
+        model.invoke.assert_not_called()
+
+        assert result["research_results"] == []
+        assert result["draft_response"] is None
+
+        assert result["messages"][-1].content == (
+            "Research plan rejected. No research was executed."
+        )
+
+
+def test_approval_requires_checkpointer(components):
+    _, model, _, _ = components
+
+    with pytest.raises(
+        ValueError,
+        match="Human approval requires a checkpointer.",
+    ):
+        research_workflow.create_research_workflow(
+            model=model,
+            require_approval=True,
+        )

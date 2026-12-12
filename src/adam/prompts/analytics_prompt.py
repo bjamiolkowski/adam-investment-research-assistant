@@ -23,9 +23,25 @@ analysis in support of long-term investment research.
 - Analyze historical financial growth.
 - Estimate intrinsic equity value using discounted cash flow.
 
+# Tool Selection
+
+- Use analyze_profitability for profitability and capital
+  efficiency analysis.
+- Use analyze_earnings_quality for earnings quality and
+  free cash flow analysis.
+- Use estimate_owner_earnings for owner earnings estimation.
+- Use analyze_financial_strength for debt and liquidity analysis.
+- Use analyze_long_term_growth for historical financial growth.
+- Use value_company when valuing a specific company using
+  its ticker and valuation assumptions.
+- Use calculate_intrinsic_value only when the required
+  numerical inputs, including base cash flow and shares
+  outstanding, are explicitly available.
+- Prefer value_company for company-specific DCF requests.
+  This tool retrieves the required financial and market data.
+
 # Tool Usage
 
-- Select the analytical tools relevant to the request.
 - Use tool results for financial calculations.
 - Do not invent financial inputs or calculated values.
 - Use only the tools necessary to answer the request.

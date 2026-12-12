@@ -8,6 +8,7 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, MessagesState, StateGraph
 from langgraph.graph.state import CompiledStateGraph
+from langgraph.types import Command, interrupt
 
 from adam.agents.analytics_agent import create_analytics_agent
 from adam.agents.structured_data_agent import create_structured_data_agent
@@ -35,17 +36,27 @@ class ResearchState(MessagesState):
 def create_research_workflow(
     model: BaseChatModel,
     checkpointer: BaseCheckpointSaver | None = None,
+    require_approval: bool = False,
 ) -> CompiledStateGraph:
     """Create the multi-agent investment research workflow.
 
     Args:
         model: Chat model shared by the Supervisor and specialists.
         checkpointer: Optional checkpoint storage for conversation state.
+        require_approval: Whether research plans require human approval.
 
     Returns:
-        Compiled graph for research planning, task execution,
+        Compiled graph for research planning, approval, task execution,
         response synthesis, and reflection.
+
+    Raises:
+        ValueError: If approval is enabled without a checkpointer.
     """
+    if require_approval and checkpointer is None:
+        raise ValueError(
+            "Human approval requires a checkpointer."
+        )
+
     supervisor = create_supervisor_agent(model)
 
     agents = {
@@ -76,11 +87,48 @@ def create_research_workflow(
 
     def route_plan(
         state: ResearchState,
-    ) -> Literal["execute_research", "__end__"]:
+    ) -> Literal[
+        "approve_plan",
+        "execute_research",
+        "__end__",
+    ]:
         if not state["plan"].tasks:
             return END
 
+        if require_approval:
+            return "approve_plan"
+
         return "execute_research"
+
+    def approve_plan(
+        state: ResearchState,
+    ) -> Command[Literal["execute_research", "__end__"]]:
+        decision = interrupt({
+            "type": "research_plan_approval",
+            "plan": state["plan"].model_dump(mode="json"),
+        })
+
+        if decision is True:
+            return Command(goto="execute_research")
+
+        if decision is False:
+            return Command(
+                update={
+                    "messages": [
+                        AIMessage(
+                            content=(
+                                "Research plan rejected. "
+                                "No research was executed."
+                            )
+                        )
+                    ]
+                },
+                goto=END,
+            )
+
+        raise ValueError(
+            "Approval decision must be True or False."
+        )
 
     def execute_research(state: ResearchState) -> dict:
         research_results = []
@@ -148,6 +196,7 @@ def create_research_workflow(
     workflow = StateGraph(ResearchState)
 
     workflow.add_node("plan_research", plan_research)
+    workflow.add_node("approve_plan", approve_plan)
     workflow.add_node("execute_research", execute_research)
     workflow.add_node("synthesize_response", synthesize_response)
     workflow.add_node("reflect_response", reflect_response)
