@@ -48,8 +48,10 @@ def test_multi_agent_research(workflow):
         for item in result["research_results"]
     )
 
+    assert result["draft_response"]
     assert result["messages"][-1].type == "ai"
     assert result["messages"][-1].content
+    assert len(result["messages"]) == 2
 
 
 def test_research_clarification(workflow):
@@ -68,6 +70,7 @@ def test_research_clarification(workflow):
     assert not result["plan"].tasks
     assert result["plan"].clarification
     assert result["research_results"] == []
+    assert result["draft_response"] is None
 
     assert result["messages"][-1].content == (
         result["plan"].clarification

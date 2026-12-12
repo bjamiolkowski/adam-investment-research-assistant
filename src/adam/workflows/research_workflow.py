@@ -5,6 +5,7 @@ from typing import Literal
 
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
+from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, MessagesState, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 
@@ -17,7 +18,10 @@ from adam.agents.supervisor_agent import (
 from adam.agents.unstructured_data_agent import (
     create_unstructured_data_agent,
 )
-from adam.prompts.supervisor_prompt import SYNTHESIS_SYSTEM_PROMPT
+from adam.prompts.supervisor_prompt import (
+    REFLECTION_SYSTEM_PROMPT,
+    SYNTHESIS_SYSTEM_PROMPT,
+)
 
 
 class ResearchState(MessagesState):
@@ -25,19 +29,22 @@ class ResearchState(MessagesState):
 
     plan: ResearchPlan
     research_results: list[dict]
+    draft_response: str | list | None
 
 
 def create_research_workflow(
     model: BaseChatModel,
+    checkpointer: BaseCheckpointSaver | None = None,
 ) -> CompiledStateGraph:
     """Create the multi-agent investment research workflow.
 
     Args:
         model: Chat model shared by the Supervisor and specialists.
+        checkpointer: Optional checkpoint storage for conversation state.
 
     Returns:
         Compiled graph for research planning, task execution,
-        and response synthesis.
+        response synthesis, and reflection.
     """
     supervisor = create_supervisor_agent(model)
 
@@ -57,6 +64,7 @@ def create_research_workflow(
         update = {
             "plan": plan,
             "research_results": [],
+            "draft_response": None,
         }
 
         if plan.clarification:
@@ -112,6 +120,28 @@ def create_research_workflow(
         ])
 
         return {
+            "draft_response": response.content,
+        }
+
+    def reflect_response(state: ResearchState) -> dict:
+        review_context = json.dumps(
+            {
+                "research_results": state["research_results"],
+                "draft_response": state["draft_response"],
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+
+        response = model.invoke([
+            SystemMessage(content=REFLECTION_SYSTEM_PROMPT),
+            *state["messages"],
+            HumanMessage(
+                content=f"Review context:\n{review_context}"
+            ),
+        ])
+
+        return {
             "messages": [response],
         }
 
@@ -120,10 +150,12 @@ def create_research_workflow(
     workflow.add_node("plan_research", plan_research)
     workflow.add_node("execute_research", execute_research)
     workflow.add_node("synthesize_response", synthesize_response)
+    workflow.add_node("reflect_response", reflect_response)
 
     workflow.add_edge(START, "plan_research")
     workflow.add_conditional_edges("plan_research", route_plan)
     workflow.add_edge("execute_research", "synthesize_response")
-    workflow.add_edge("synthesize_response", END)
+    workflow.add_edge("synthesize_response", "reflect_response")
+    workflow.add_edge("reflect_response", END)
 
-    return workflow.compile()
+    return workflow.compile(checkpointer=checkpointer)
