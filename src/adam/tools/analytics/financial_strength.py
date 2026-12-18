@@ -3,6 +3,7 @@
 from adam.tools.analytics.common import (
     aligned_value,
     build_response,
+    calculate_total_debt,
     get_annual_facts,
     period_ends,
     ratio,
@@ -12,6 +13,7 @@ from adam.tools.analytics.common import (
 
 _METRICS = (
     "short_term_borrowings",
+    "debt_current",
     "long_term_debt_current",
     "long_term_debt_noncurrent",
     "cash_and_equivalents",
@@ -20,6 +22,7 @@ _METRICS = (
     "current_liabilities",
     "operating_income",
     "interest_expense",
+    "interest_expense_nonoperating",
 )
 
 
@@ -39,6 +42,7 @@ def analyze_financial_strength(
     """
     data, facts = get_annual_facts(ticker, limit, _METRICS)
     observations = []
+    interest_fallback_periods = []
 
     for end in period_ends(facts, _METRICS, limit):
         values = {
@@ -46,15 +50,15 @@ def analyze_financial_strength(
             for metric in _METRICS
         }
 
-        debt_components = [values[metric] for metric in _METRICS[:3]]
-        total_debt = (
-            sum(debt_components)
-            if all(
-                component is not None and component >= 0
-                for component in debt_components
-            )
-            else None
+        total_debt = calculate_total_debt(
+            debt_current=values["debt_current"],
+            short_term_borrowings=values["short_term_borrowings"],
+            long_term_debt_current=values["long_term_debt_current"],
+            long_term_debt_noncurrent=values[
+                "long_term_debt_noncurrent"
+            ],
         )
+
         cash = values["cash_and_equivalents"]
         net_debt = (
             total_debt - cash
@@ -62,10 +66,25 @@ def analyze_financial_strength(
             else None
         )
 
+        operating_observation = facts["operating_income"].get(end, {})
+
         interest = aligned_value(
-            facts, "interest_expense", end,
-            facts["operating_income"].get(end, {}),
+            facts,
+            "interest_expense",
+            end,
+            operating_observation,
         )
+
+        if interest is None:
+            interest = aligned_value(
+                facts,
+                "interest_expense_nonoperating",
+                end,
+                operating_observation,
+            )
+            if interest is not None:
+                interest_fallback_periods.append(end)
+
         metrics = {
             "total_debt": total_debt,
             "net_debt": net_debt,
@@ -87,14 +106,25 @@ def analyze_financial_strength(
             "unavailable_metrics": unavailable_metrics(metrics),
         })
 
+    warnings = [
+        "Total debt requires reported debt components for the same period.",
+        "Missing financial observations are not treated as zero.",
+        "Debt-to-equity, current ratio and interest coverage "
+        "are expressed as multiples, not percentages.",
+    ]
+
+    if interest_fallback_periods:
+        warnings.append(
+            "InterestExpenseNonoperating was used where InterestExpense "
+            "was unavailable; comparability has not been independently "
+            "established for periods: "
+            f"{', '.join(interest_fallback_periods)}."
+        )
+
     return build_response(
-        data, limit, observations,
-        [
-            "Total debt requires reported short-term borrowings "
-            "and both current and noncurrent long-term debt components.",
-            "Missing financial observations are not treated as zero.",
-            "Debt-to-equity, current ratio and interest coverage "
-            "are expressed as multiples, not percentages.",
-        ],
+        data,
+        limit,
+        observations,
+        warnings,
         _METRICS,
     )

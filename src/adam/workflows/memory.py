@@ -37,3 +37,48 @@ def open_memory(
         sqlite3.connect(path, check_same_thread=False)
     ) as connection:
         yield SqliteSaver(connection, serde=serializer)
+
+
+def load_completed_research() -> list[dict]:
+    """Load completed research threads from persistent memory."""
+    completed = []
+    seen = set()
+
+    with open_memory() as checkpointer:
+        for record in checkpointer.list(None):
+            config = record.config["configurable"]
+
+            if config.get("checkpoint_ns"):
+                continue
+
+            thread_id = config["thread_id"]
+
+            if thread_id in seen:
+                continue
+
+            seen.add(thread_id)
+
+            result = record.checkpoint.get("channel_values", {})
+
+            if not result.get("research_results"):
+                continue
+
+            if not result.get("draft_response"):
+                continue
+
+            if any(
+                channel.startswith("branch:to:")
+                for channel in result
+            ):
+                continue
+
+            completed.append({
+                "thread_id": thread_id,
+                "timestamp": record.checkpoint["ts"],
+                "result": result,
+            })
+
+    return sorted(
+        completed,
+        key=lambda entry: entry["timestamp"],
+    )

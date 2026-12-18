@@ -5,6 +5,7 @@ from datetime import date, timedelta
 from adam.tools.analytics.common import (
     aligned_value,
     build_response,
+    calculate_total_debt,
     get_annual_facts,
     percentage,
     period_ends,
@@ -24,6 +25,7 @@ _METRICS = (
     "long_term_debt_current",
     "long_term_debt_noncurrent",
     "cash_and_equivalents",
+    "debt_current"
 )
 
 
@@ -44,21 +46,22 @@ def _previous_period_end(observation: dict) -> str | None:
 
 
 def _invested_capital(facts: dict, end: str | None) -> float | None:
-    components = [
-        value(facts, metric, end)
-        for metric in (
-            "stockholders_equity",
-            "short_term_borrowings",
-            "long_term_debt_current",
-            "long_term_debt_noncurrent",
-            "cash_and_equivalents",
-        )
-    ]
-    if any(component is None for component in components):
+    equity = value(facts, "stockholders_equity", end)
+    cash = value(facts, "cash_and_equivalents", end)
+
+    total_debt = calculate_total_debt(
+        debt_current=value(facts, "debt_current", end),
+        short_term_borrowings=value(facts, "short_term_borrowings", end),
+        long_term_debt_current=value(facts, "long_term_debt_current", end),
+        long_term_debt_noncurrent=value(
+            facts, "long_term_debt_noncurrent", end
+        ),
+    )
+
+    if equity is None or total_debt is None or cash is None:
         return None
 
-    equity, short_debt, current_debt, long_debt, cash = components
-    return equity + short_debt + current_debt + long_debt - cash
+    return equity + total_debt - cash
 
 
 def analyze_profitability(

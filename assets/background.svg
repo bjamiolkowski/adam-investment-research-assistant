@@ -1,0 +1,113 @@
+<svg xmlns="http://www.w3.org/2000/svg"
+     width="1656"
+     height="928"
+     viewBox="0 0 1656 928">
+
+    <rect width="1656" height="928" fill="#080e16"/>
+
+    <defs>
+        <g id="left-geometry"
+           fill="none"
+           stroke="#d8c477"
+           stroke-width="1.5"
+           stroke-linecap="square"
+           stroke-linejoin="miter">
+
+            <!-- Upper diagonal geometry -->
+            <g opacity="0.18">
+                <path d="M-60 146 L146 -60"/>
+                <path d="M-20 151 L32 99 L70 139 L269 -60"/>
+                <path d="M206 73 L283 -4"/>
+                <path d="M206 73 L538 413 L455 498 V377"/>
+                <path d="M239 46 L388 197"/>
+                <path d="M206 73 V331 L363 470 L478 355"/>
+            </g>
+
+            <!-- Upper vertical lines -->
+            <g opacity="0.15">
+                <path d="M32 99 V344"/>
+                <path d="M62 128 V314 L0 376"/>
+                <path d="M129 80 V363 L309 543"/>
+                <path d="M189 88 V329 L354 494"/>
+                <path d="M239 46 V300"/>
+                <path d="M254 121 V284"/>
+                <path d="M328 0 V86"/>
+                <path d="M358 0 V117"/>
+                <path d="M465 0 V224"/>
+                <path d="M505 0 V267"/>
+            </g>
+
+            <!-- Inner angular geometry -->
+            <g opacity="0.19">
+                <path d="M321 194 V428"/>
+                <path d="M352 225 V533"/>
+                <path d="M385 259 V447"/>
+                <path d="M455 377 L363 470"/>
+                <path d="M220 327 L363 470"/>
+                <path d="M108 382 L310 578 L455 432"/>
+                <path d="M576 472 L310 746"/>
+                <path d="M73 433 L315 677"/>
+            </g>
+
+            <!-- Lower diagonal geometry -->
+            <g opacity="0.18">
+                <path d="M38 473 L466 904"/>
+                <path d="M38 473 V567"/>
+                <path d="M38 498 L466 928"/>
+                <path d="M0 620 L118 738"/>
+                <path d="M0 658 L98 756"/>
+                <path d="M0 699 L77 776"/>
+                <path d="M0 738 L58 796"/>
+                <path d="M-40 899 L171 687 L412 928"/>
+                <path d="M151 928 V862 L223 790 L361 928"/>
+            </g>
+
+            <!-- Lower vertical lines -->
+            <g opacity="0.15">
+                <path d="M466 583 V928"/>
+                <path d="M505 545 V928"/>
+                <path d="M576 0 V928"/>
+                <path d="M616 0 V928"/>
+            </g>
+
+        </g>
+    </defs>
+
+    <!-- Mirrored side geometry -->
+    <use href="#left-geometry"/>
+
+    <use href="#left-geometry"
+         transform="translate(1656 0) scale(-1 1)"/>
+
+    <!-- Central geometry -->
+    <g fill="none"
+       stroke="#d8c477"
+       stroke-width="1.5"
+       stroke-linecap="square"
+       stroke-linejoin="miter">
+
+        <g opacity="0.19">
+            <path d="M616 0 V234 L828 19 L1040 234 V0"/>
+            <path d="M672 0 V129 L828 -27 L984 129 V0"/>
+            <path d="M576 403 L828 146 L1080 403"/>
+            <path d="M695 310 L828 177 L961 310"/>
+            <path d="M672 842 V379 L828 222 L984 379 V842"/>
+            <path d="M672 842 L828 687 L984 842"/>
+            <path d="M672 879 L828 723 L984 879"/>
+            <path d="M672 928 L828 773 L984 928"/>
+            <path d="M765 928 L828 869 L891 928"/>
+            <path d="M785 928 L828 885 L871 928"/>
+        </g>
+
+        <g opacity="0.15">
+            <path d="M734 317 V780"/>
+            <path d="M750 301 V764"/>
+            <path d="M766 285 V748"/>
+            <path d="M890 285 V748"/>
+            <path d="M906 301 V764"/>
+            <path d="M922 317 V780"/>
+        </g>
+
+    </g>
+
+</svg>

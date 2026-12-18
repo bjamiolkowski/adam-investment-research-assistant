@@ -1,10 +1,17 @@
-"""Multi-agent workflow for investment research."""
+
+"""Multi-agent investment research workflow."""
 
 import json
 from typing import Literal
 
 from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
+from langchain_core.messages import (
+    AIMessage,
+    BaseMessage,
+    HumanMessage,
+    SystemMessage,
+    ToolMessage,
+)
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, MessagesState, StateGraph
 from langgraph.graph.state import CompiledStateGraph
@@ -12,13 +19,8 @@ from langgraph.types import Command, interrupt
 
 from adam.agents.analytics_agent import create_analytics_agent
 from adam.agents.structured_data_agent import create_structured_data_agent
-from adam.agents.supervisor_agent import (
-    ResearchPlan,
-    create_supervisor_agent,
-)
-from adam.agents.unstructured_data_agent import (
-    create_unstructured_data_agent,
-)
+from adam.agents.supervisor_agent import ResearchPlan, create_supervisor_agent
+from adam.agents.unstructured_data_agent import create_unstructured_data_agent
 from adam.prompts.supervisor_prompt import (
     REFLECTION_SYSTEM_PROMPT,
     SYNTHESIS_SYSTEM_PROMPT,
@@ -30,7 +32,49 @@ class ResearchState(MessagesState):
 
     plan: ResearchPlan
     research_results: list[dict]
+    tool_records: list[dict]
     draft_response: str | list | None
+
+
+def _collect_tool_records(messages: list[BaseMessage]) -> list[dict]:
+    """Collect tool inputs and outputs from agent messages."""
+
+    calls = {}
+    records = []
+
+    for message in messages:
+        if isinstance(message, AIMessage):
+            for call in message.tool_calls:
+                if call.get("id"):
+                    calls[call["id"]] = call
+
+        elif isinstance(message, ToolMessage):
+            call = calls.get(message.tool_call_id)
+
+            if call is None:
+                continue
+
+            data = None
+
+            if isinstance(message.content, str):
+                try:
+                    parsed = json.loads(message.content)
+                except json.JSONDecodeError:
+                    parsed = None
+
+                if isinstance(parsed, dict):
+                    data = parsed
+
+            records.append({
+                "tool_call_id": message.tool_call_id,
+                "tool": call["name"],
+                "args": call["args"],
+                "status": message.status,
+                "content": message.content,
+                "data": data,
+            })
+
+    return records
 
 
 def create_research_workflow(
@@ -38,24 +82,10 @@ def create_research_workflow(
     checkpointer: BaseCheckpointSaver | None = None,
     require_approval: bool = False,
 ) -> CompiledStateGraph:
-    """Create the multi-agent investment research workflow.
+    """Build the multi-agent investment research workflow."""
 
-    Args:
-        model: Chat model shared by the Supervisor and specialists.
-        checkpointer: Optional checkpoint storage for conversation state.
-        require_approval: Whether research plans require human approval.
-
-    Returns:
-        Compiled graph for research planning, approval, task execution,
-        response synthesis, and reflection.
-
-    Raises:
-        ValueError: If approval is enabled without a checkpointer.
-    """
     if require_approval and checkpointer is None:
-        raise ValueError(
-            "Human approval requires a checkpointer."
-        )
+        raise ValueError("Human approval requires a checkpointer.")
 
     supervisor = create_supervisor_agent(model)
 
@@ -75,6 +105,7 @@ def create_research_workflow(
         update = {
             "plan": plan,
             "research_results": [],
+            "tool_records": [],
             "draft_response": None,
         }
 
@@ -87,11 +118,7 @@ def create_research_workflow(
 
     def route_plan(
         state: ResearchState,
-    ) -> Literal[
-        "approve_plan",
-        "execute_research",
-        "__end__",
-    ]:
+    ) -> Literal["approve_plan", "execute_research", "__end__"]:
         if not state["plan"].tasks:
             return END
 
@@ -126,30 +153,37 @@ def create_research_workflow(
                 goto=END,
             )
 
-        raise ValueError(
-            "Approval decision must be True or False."
-        )
+        raise ValueError("Approval decision must be True or False.")
 
     def execute_research(state: ResearchState) -> dict:
         research_results = []
+        tool_records = []
 
         for task in state["plan"].tasks:
-            agent = agents[task.agent]
-
-            result = agent.invoke({
+            result = agents[task.agent].invoke({
                 "messages": [
                     HumanMessage(content=task.question)
-                ],
+                ]
             })
+
+            messages = result["messages"]
 
             research_results.append({
                 "agent": task.agent,
                 "question": task.question,
-                "response": result["messages"][-1].content,
+                "response": messages[-1].content,
             })
+
+            for record in _collect_tool_records(messages):
+                tool_records.append({
+                    "agent": task.agent,
+                    "question": task.question,
+                    **record,
+                })
 
         return {
             "research_results": research_results,
+            "tool_records": tool_records,
         }
 
     def synthesize_response(state: ResearchState) -> dict:
@@ -167,9 +201,7 @@ def create_research_workflow(
             ),
         ])
 
-        return {
-            "draft_response": response.content,
-        }
+        return {"draft_response": response.content}
 
     def reflect_response(state: ResearchState) -> dict:
         review_context = json.dumps(
@@ -189,9 +221,7 @@ def create_research_workflow(
             ),
         ])
 
-        return {
-            "messages": [response],
-        }
+        return {"messages": [response]}
 
     workflow = StateGraph(ResearchState)
 
@@ -202,9 +232,22 @@ def create_research_workflow(
     workflow.add_node("reflect_response", reflect_response)
 
     workflow.add_edge(START, "plan_research")
-    workflow.add_conditional_edges("plan_research", route_plan)
-    workflow.add_edge("execute_research", "synthesize_response")
-    workflow.add_edge("synthesize_response", "reflect_response")
+
+    workflow.add_conditional_edges(
+        "plan_research",
+        route_plan,
+    )
+
+    workflow.add_edge(
+        "execute_research",
+        "synthesize_response",
+    )
+
+    workflow.add_edge(
+        "synthesize_response",
+        "reflect_response",
+    )
+
     workflow.add_edge("reflect_response", END)
 
     return workflow.compile(checkpointer=checkpointer)

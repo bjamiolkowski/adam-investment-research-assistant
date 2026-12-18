@@ -84,6 +84,30 @@ def aligned_value(
     return observation.get("val")
 
 
+def calculate_total_debt(
+    *,
+    debt_current: int | float | None,
+    short_term_borrowings: int | float | None,
+    long_term_debt_current: int | float | None,
+    long_term_debt_noncurrent: int | float | None,
+) -> int | float | None:
+    """Calculate total debt from non-overlapping reported components."""
+    if debt_current is not None:
+        if long_term_debt_noncurrent is None:
+            return None
+        return debt_current + long_term_debt_noncurrent
+
+    components = (
+        short_term_borrowings,
+        long_term_debt_current,
+        long_term_debt_noncurrent,
+    )
+    if any(value is None for value in components):
+        return None
+
+    return sum(components)
+
+
 def ratio(
     numerator: float | None,
     denominator: float | None,

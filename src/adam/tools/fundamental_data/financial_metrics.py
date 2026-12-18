@@ -64,6 +64,10 @@ FINANCIAL_METRICS: dict[str, FinancialMetric] = {
         tag="InterestExpense",
         description="Recognized interest expense.",
     ),
+    "interest_expense_nonoperating": FinancialMetric(
+        tag="InterestExpenseNonoperating",
+        description="Interest expense classified as nonoperating.",
+    ),
     "diluted_eps": FinancialMetric(
         tag="EarningsPerShareDiluted",
         description="Earnings per share adjusted for potential dilution.",
@@ -127,6 +131,16 @@ FINANCIAL_METRICS: dict[str, FinancialMetric] = {
     "current_liabilities": FinancialMetric(
         tag="LiabilitiesCurrent",
         description="Liabilities classified as current.",
+        metric_type="instant",
+    ),
+    "debt_current": FinancialMetric(
+        tag="DebtCurrent",
+        description="Total debt classified as current.",
+        metric_type="instant",
+    ),
+    "debt_current": FinancialMetric(
+        tag="DebtCurrent",
+        description="Total debt classified as current.",
         metric_type="instant",
     ),
     "short_term_borrowings": FinancialMetric(
