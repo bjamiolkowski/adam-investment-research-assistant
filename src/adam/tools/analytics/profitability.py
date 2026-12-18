@@ -135,13 +135,11 @@ def analyze_profitability(
             else None
         )
 
+        gross_profit = aligned_value(
+            facts, "gross_profit", end, revenue_observation
+        )
         ratios = {
-            "gross_margin_pct": percentage(
-                aligned_value(
-                    facts, "gross_profit", end, revenue_observation
-                ),
-                revenue,
-            ),
+            "gross_margin_pct": percentage(gross_profit, revenue),
             "operating_margin_pct": percentage(
                 aligned_value(
                     facts, "operating_income", end, revenue_observation
@@ -162,6 +160,7 @@ def analyze_profitability(
             "period_end": end,
             "revenue": revenue,
             "net_income": net_income,
+            "gross_profit": gross_profit,
             "operating_income": operating_income,
             "average_equity": average_equity,
             "average_invested_capital": average_invested_capital,

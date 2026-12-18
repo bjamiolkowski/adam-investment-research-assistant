@@ -7,8 +7,14 @@ import streamlit as st
 
 from adam.ui.chat import render_company_header, render_research_input
 from adam.ui.overview import render_overview
-from adam.ui.session import initialize_session, resume_research
+from adam.ui.session import initialize_session, resume_research, successful_records, company_quote
 from adam.ui.sidebar import render_sidebar
+from adam.ui.business_moat import render_business_moat
+from adam.ui.financials import render_financials
+from adam.ui.valuation import render_valuation
+from adam.ui.risks import render_risks
+from adam.ui.sources import render_sources
+from adam.ui.pages import render_analyses, render_settings
 
 
 ROOT_DIR = Path(__file__).resolve().parent
@@ -23,8 +29,11 @@ TABS = [
 ]
 
 
-def render_background() -> None:
-    """Apply the background pattern to the initial research screen."""
+def render_background(show_pattern: bool) -> None:
+    """Apply or explicitly clear the pattern in the same Streamlit slot."""
+    if not show_pattern:
+        st.html('<style>[data-testid="stMain"] {background-image: none !important;}</style>')
+        return
     background = ROOT_DIR / "assets" / "background.svg"
     encoded = b64encode(background.read_bytes()).decode("ascii")
 
@@ -52,11 +61,20 @@ def main() -> None:
     initialize_session()
     render_sidebar()
 
-    if (
-        st.session_state.active_research is None
-        or st.session_state.pending_research is not None
-    ):
-        render_background()
+    page = st.session_state.page
+    preferences = st.session_state.preferences
+    render_background(
+        page == "research" and preferences.background_pattern and (
+            st.session_state.active_research is None
+            or st.session_state.pending_research is not None
+        )
+    )
+    if page == "analyses":
+        render_analyses()
+        return
+    if page == "settings":
+        render_settings()
+        return
 
     render_research_input()
 
@@ -93,13 +111,42 @@ def main() -> None:
         return
 
     result = entry["result"]
-    render_company_header(result)
+    display_quote = render_company_header(result)
+    if not company_quote(result):
+        messages = result.get("messages", [])
+        answer = getattr(messages[-1], "content", "") if messages else ""
+        if isinstance(answer, str) and answer:
+            st.markdown(answer)
+            st.download_button("Export report", answer, file_name="research.md",
+                               mime="text/markdown", icon=":material/download:")
+        else:
+            st.info("No research response was recorded.")
+        return
+    if any(
+        record.get("tool") == "value_company"
+        and record["data"].get("intrinsic_value_per_share") is not None
+        and not record["data"].get("share_listing_checked")
+        for record in successful_records(result)
+    ):
+        st.warning(
+            "This saved report predates share-basis validation. "
+            "Re-run the research before relying on its valuation."
+        )
     tabs = st.tabs(TABS)
     with tabs[0]:
         render_overview(result)
-    for tab in tabs[1:]:
-        with tab:
-            st.caption("This view is not yet connected.")
+
+    with tabs[1]:
+        render_business_moat(result)
+
+    with tabs[2]:
+        render_financials(result)
+    with tabs[3]:
+        render_valuation(result)
+    with tabs[4]:
+        render_risks(result)
+    with tabs[5]:
+        render_sources(result, display_quote=display_quote)
 
 
 if __name__ == "__main__":

@@ -35,6 +35,12 @@ class ResearchPlan(BaseModel):
         description="Research tasks in their intended execution order."
     )
 
+    dashboard_ticker: str | None = Field(
+        default=None,
+        description="Ticker only for an unrestricted, comprehensive single-company dashboard request. "
+                    "Null for specific questions, comparisons, explicit valuation assumptions or time constraints.",
+    )
+
     clarification: str | None = Field(
         default=None,
         description=(

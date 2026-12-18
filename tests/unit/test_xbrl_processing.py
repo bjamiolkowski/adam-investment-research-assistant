@@ -302,3 +302,22 @@ def test_invalid_limit(limit):
 def test_invalid_reporting_period():
     with pytest.raises(ValueError, match="Unsupported reporting period"):
         filter_financial_observations([], period="monthly")
+
+def test_revenue_falls_back_by_reporting_period():
+    facts = {"facts": {"us-gaap": {
+        "RevenueFromContractWithCustomerExcludingAssessedTax": {"units": {"USD": [
+            _observation("2022-01-01", "2022-12-31", 100, "10-K"),
+        ]}},
+        "SalesRevenueNet": {"units": {"USD": [
+            _observation("2023-01-01", "2023-12-31", 120, "10-K"),
+            _observation("2024-01-01", "2024-12-31", 150, "10-K"),
+        ]}},
+    }}}
+    result = process_financial_metric(facts, metric="revenue", limit=3)
+    assert [row["val"] for row in result["observations"]] == [100, 120, 150]
+    assert len(result["xbrl_tags"]) == 2
+
+    latest = process_financial_metric(
+        facts, metric="revenue", period_end="2024-12-31", limit=1
+    )
+    assert latest["observations"][0]["val"] == 150

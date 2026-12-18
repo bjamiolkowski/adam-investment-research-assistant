@@ -4,6 +4,8 @@ from html import escape
 from urllib.parse import urlparse
 from datetime import datetime
 import os
+import math
+import logging
 
 import httpx
 import streamlit as st
@@ -11,6 +13,9 @@ import streamlit as st
 from adam.config import TWELVE_DATA_BASE_URL, TWELVE_DATA_TIMEOUT
 from adam.ui.session import company_quote, run_research
 from adam.tools.market_data.market_data_tools import get_market_quote
+
+
+logger = logging.getLogger(__name__)
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
@@ -62,7 +67,7 @@ def render_research_input() -> None:
                     "Research",
                     type="primary",
                     disabled=pending,
-                    use_container_width=True,
+                    width="stretch",
                 )
 
     if submitted and query.strip() and not pending:
@@ -77,7 +82,8 @@ def render_research_input() -> None:
 
 def _number(value, pattern: str) -> str:
     try:
-        return format(float(value), pattern)
+        number = float(value)
+        return format(number, pattern) if math.isfinite(number) else "—"
     except (ValueError, TypeError):
         return "—"
 
@@ -92,36 +98,33 @@ def _market_quote(symbol: str, exchange: str | None = None) -> dict:
         })
 
         if isinstance(quote, dict) and quote.get("status") != "error":
-            if quote.get("close") is not None:
+            returned = str(quote.get("symbol") or symbol).upper().replace(".", "-")
+            if returned == symbol.upper().replace(".", "-") and _number(quote.get("close"), ",.2f") != "—":
                 return quote
 
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.warning("Market quote unavailable (%s).", type(exc).__name__)
 
     return {}
     
 
-def render_company_header(result: dict) -> None:
+def render_company_header(result: dict) -> dict:
     """Render the company identity, market quote, and research actions."""
     identity = company_quote(result)
 
     if not identity:
         st.header("Investment Research")
-        return
+        return {}
 
     symbol = str(identity["symbol"])
 
-    if identity.get("price_source") == "quote":
-        quote = identity
-    else:
-        market_quote = _market_quote(
-            symbol,
-            identity.get("exchange"),
-        )
-        quote = (
-            {**identity, **market_quote, "price_source": "quote"}
-            if market_quote else identity
-        )
+    quote = identity
+    display_quote = {}
+    if st.session_state.preferences.refresh_quote:
+        market_quote = _market_quote(symbol, identity.get("exchange"))
+        if market_quote:
+            quote = {**identity, **market_quote, "price_source": "quote"}
+            display_quote = {"symbol": symbol, "datetime": market_quote.get("datetime")}
 
     name = str(quote.get("name") or symbol)
     exchange = quote.get("exchange")
@@ -262,6 +265,7 @@ def render_company_header(result: dict) -> None:
                 file_name=f"{symbol}-research.md",
                 mime="text/markdown",
                 icon=":material/download:",
-                use_container_width=True,
+                width="stretch",
                 disabled=not isinstance(answer, str) or not answer,
             )
+    return display_quote

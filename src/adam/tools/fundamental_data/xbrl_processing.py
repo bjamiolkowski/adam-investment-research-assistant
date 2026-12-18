@@ -417,7 +417,7 @@ def process_financial_metric(
 
     Selects the appropriate processing method based on the metric
     type. Alternative XBRL concepts are considered when the primary
-    concept has no matching observations.
+    concept has no unambiguous observation for a requested period.
 
     Preserves source metadata and reports missing or ambiguous
     observations without substituting unavailable values with zeros.
@@ -453,8 +453,7 @@ def process_financial_metric(
     definition = FINANCIAL_METRICS[metric]
 
     warnings = []
-    results = []
-    selected_tag = None
+    candidates_by_tag = {}
     expected_ends = set()
 
     is_share_count = metric == "shares_outstanding"
@@ -522,56 +521,54 @@ def process_financial_metric(
                 limit=len(observations),
             )
 
-        if period_end is not None:
-            expected_ends = {period_end}
-        elif is_share_count:
-            expected_ends = {
-                record["end"] for record in records[-limit:]
-            }
-        else:
-            available_ends = (reporting_ends or set()) | {
-                record["end"] for record in records
-            }
-
-            expected_ends = set(sorted(available_ends)[-limit:])
-
-        records = [
-            record
-            for record in records
-            if record["end"] in expected_ends
-        ]
-
         if records:
-            results = records
-            selected_tag = tag
-            break
+            candidates_by_tag[tag] = records
 
-    if selected_tag is not None and selected_tag != definition.tag:
+    # Determine the requested calendar once, across all alternative concepts.
+    # A legacy tag with a few old observations must not hide newer filings.
+    available_ends = (set() if is_share_count else reporting_ends or set()) | {
+        record["end"]
+        for records in candidates_by_tag.values()
+        for record in records
+    }
+    expected_ends = (
+        {period_end} if period_end is not None
+        else set(sorted(available_ends)[-limit:])
+    )
+    results_by_end = {}
+    selected_tags = set()
+    ambiguous_ends = set()
+
+    for tag, records in candidates_by_tag.items():
+        by_end = {}
+        for record in records:
+            if record["end"] in expected_ends:
+                by_end.setdefault(record["end"], []).append(record)
+
+        for end, matches in by_end.items():
+            if end in results_by_end or end in ambiguous_ends:
+                continue
+            if len(matches) != 1:
+                ambiguous_ends.add(end)
+                continue
+            results_by_end[end] = {**matches[0], "xbrl_tag": tag}
+            selected_tags.add(tag)
+
+    results = [results_by_end[end] for end in sorted(results_by_end)]
+    selected_tag = next(iter(selected_tags)) if len(selected_tags) == 1 else None
+    if len(selected_tags) > 1:
         warnings.append(
-            f"Alternative XBRL concept used: {selected_tag}. "
-            "Economic equivalence to the primary concept "
-            "has not been established."
+            "Multiple XBRL concepts used across periods; check comparability "
+            "before interpreting historical growth. See each observation's xbrl_tag."
         )
-
-    # Exclude ambiguous observations sharing the same end date.
-    records_by_end = {}
-
-    for record in results:
-        records_by_end.setdefault(record["end"], []).append(record)
-
-    results = [
-        records[0]
-        for records in records_by_end.values()
-        if len(records) == 1
-    ]
-
-    if any(len(records) > 1 for records in records_by_end.values()):
+    for tag in (definition.tag, *definition.fallback_tags):
+        if tag in selected_tags and tag != definition.tag:
+            warnings.append(
+                f"Alternative XBRL concept used: {tag}. "
+                "Economic equivalence to the primary concept has not been established."
+            )
+    if ambiguous_ends:
         warnings.append("Ambiguous financial observations excluded.")
-
-    if period_end is not None:
-        expected_ends = {period_end}
-    elif not expected_ends and reporting_ends:
-        expected_ends = set(sorted(reporting_ends)[-limit:])
 
     missing_period_ends = sorted(
         expected_ends - {record["end"] for record in results}
@@ -600,6 +597,7 @@ def process_financial_metric(
         "metric": metric,
         "description": definition.description,
         "xbrl_tag": selected_tag,
+        "xbrl_tags": [tag for tag in candidates_by_tag if tag in selected_tags],
         "taxonomy": definition.taxonomy,
         "unit": definition.unit,
         "metric_type": definition.metric_type,

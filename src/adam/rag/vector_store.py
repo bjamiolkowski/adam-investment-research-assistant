@@ -270,3 +270,27 @@ def search_filing_chunks(
     )
 
     return result.points
+
+def iter_filing_parents(
+    client: QdrantClient, metadata: FilingMetadata,
+) -> Iterator[dict]:
+    """Yield unique parent passages from one indexed filing without vectors."""
+    offset = None
+    seen = set()
+    while True:
+        records, offset = client.scroll(
+            collection_name=_collection_name(),
+            scroll_filter=_filing_filter(metadata.cik, [metadata.accession_number]),
+            limit=100,
+            offset=offset,
+            with_payload=True,
+            with_vectors=False,
+        )
+        for record in records:
+            payload = record.payload or {}
+            parent_id = payload.get("parent_id")
+            if parent_id and parent_id not in seen:
+                seen.add(parent_id)
+                yield payload
+        if offset is None:
+            break

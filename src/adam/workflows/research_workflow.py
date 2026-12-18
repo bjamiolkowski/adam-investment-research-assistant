@@ -19,8 +19,9 @@ from langgraph.types import Command, interrupt
 
 from adam.agents.analytics_agent import create_analytics_agent
 from adam.agents.structured_data_agent import create_structured_data_agent
-from adam.agents.supervisor_agent import ResearchPlan, create_supervisor_agent
+from adam.agents.supervisor_agent import ResearchPlan, ResearchTask, create_supervisor_agent
 from adam.agents.unstructured_data_agent import create_unstructured_data_agent
+from adam.workflows.dashboard_plan import dashboard_ticker, dashboard_tasks
 from adam.prompts.supervisor_prompt import (
     REFLECTION_SYSTEM_PROMPT,
     SYNTHESIS_SYSTEM_PROMPT,
@@ -77,10 +78,22 @@ def _collect_tool_records(messages: list[BaseMessage]) -> list[dict]:
     return records
 
 
+def dashboard_plan(plan: ResearchPlan, defaults: dict | None, query: str = "") -> ResearchPlan:
+    """Expand unrestricted company requests, leaving scoped plans unchanged."""
+    ticker = dashboard_ticker(plan.dashboard_ticker, query)
+    if not plan.tasks or not ticker:
+        return plan
+    return ResearchPlan(
+        tasks=[ResearchTask(**task) for task in dashboard_tasks(ticker, defaults)],
+        dashboard_ticker=ticker,
+    )
+
+
 def create_research_workflow(
     model: BaseChatModel,
     checkpointer: BaseCheckpointSaver | None = None,
     require_approval: bool = False,
+    valuation_defaults: dict | None = None,
 ) -> CompiledStateGraph:
     """Build the multi-agent investment research workflow."""
 
@@ -101,6 +114,10 @@ def create_research_workflow(
         })
 
         plan = result["structured_response"]
+        if valuation_defaults is not None:
+            query = next((message.content for message in reversed(state["messages"])
+                          if isinstance(message, HumanMessage) and isinstance(message.content, str)), "")
+            plan = dashboard_plan(plan, valuation_defaults, query)
 
         update = {
             "plan": plan,

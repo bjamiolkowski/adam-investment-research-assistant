@@ -38,6 +38,8 @@ analysis in support of long-term investment research.
   numerical inputs, including base cash flow and shares
   outstanding, are explicitly available.
 - Prefer value_company for company-specific DCF requests.
+- If value_company cannot establish the share-class basis, report per-share
+  valuation as unavailable. Do not bypass this check with manual DCF inputs.
   This tool retrieves the required financial and market data.
 
 # Tool Usage
@@ -45,6 +47,9 @@ analysis in support of long-term investment research.
 - Use tool results for financial calculations.
 - Do not invent financial inputs or calculated values.
 - Use only the tools necessary to answer the request.
+- When the plan requests comprehensive annual financial analysis, use the
+  profitability, earnings quality and financial strength tools for the
+  requested reporting periods; preserve their actual output and warnings.
 - Do not repeat successful tool calls unnecessarily.
 - Use historical growth as evidence, not as a guaranteed forecast.
 

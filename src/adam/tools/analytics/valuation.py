@@ -2,6 +2,7 @@
 
 from math import isfinite
 
+from adam.clients.sec_edgar_client import get_company_submissions
 from adam.tools.analytics.earnings_quality import analyze_earnings_quality
 from adam.tools.fundamental_data.fundamental_data_tools import (
     get_financial_metric,
@@ -189,7 +190,28 @@ def value_company(
     if shares is None or not isfinite(shares) or shares <= 0:
         raise ValueError("SEC shares outstanding are unavailable or invalid.")
 
+    # Company Facts does not establish a class-specific conversion ratio.
+    # A company-level cash flow divided by one class's shares can produce an
+    # invalid per-share valuation (especially when classes have different rights).
+    cik = shares_data.get("cik")
+    if not cik:
+        raise ValueError("SEC issuer identity is unavailable for share-basis validation.")
+    submissions = get_company_submissions(str(cik).zfill(10))
+    def normalize(symbol: str) -> str:
+        return symbol.strip().upper().replace(".", "-")
+    listed_symbols = {
+        normalize(symbol) for symbol in submissions.get("tickers", [])
+        if isinstance(symbol, str) and symbol.strip()
+    }
+    if listed_symbols != {normalize(ticker)}:
+        raise ValueError(
+            "Cannot establish a comparable per-share basis for this issuer. "
+            "Multiple or unmatched listed share classes require a verified conversion."
+        )
+
     quote = get_market_quote.invoke({"symbol": ticker})
+    if normalize(str(quote.get("symbol") or "")) != normalize(ticker):
+        raise ValueError("Market quote refers to a different share class.")
     if quote.get("currency") != "USD":
         raise ValueError("A USD market quote is required for this valuation.")
 
@@ -215,6 +237,7 @@ def value_company(
         "currency": "USD",
         "source": "SEC EDGAR; Twelve Data",
         "cash_flow_basis": "latest_annual_fcf_proxy",
+        "share_listing_checked": True,
         "cash_flow_period_end": latest["period_end"],
         "shares_outstanding_date": share_observation["end"],
         "market_price_date": quote.get("datetime"),

@@ -372,3 +372,186 @@ def parse_filing(document: FilingDocument) -> list[FilingSection]:
     flush_section()
 
     return sections
+
+def segment_table_score(text: str) -> int:
+    """Rank filing parents containing likely segment revenue tables."""
+    lowered = text.casefold()
+    rows = [line for line in lowered.splitlines() if "|" in line]
+    numeric_rows = sum(bool(re.search(r"\d[\d,]*\s*\|", row)) for row in rows)
+    if numeric_rows < 2:
+        return 0
+    score = 0
+    if re.search(r"reportable segment|business segment|segment operating performance", lowered):
+        score += 4
+    if re.search(r"(revenue|net sales)\s+(by|from).*segment|"
+                 r"(by|of our)\s+(reportable |business )?segments?", lowered):
+        score += 5
+    if re.search(r"disaggregated by reportable segment", lowered):
+        score += 8
+    if re.search(r"reconcil\w+ of revenues|total (net sales|revenues|operating businesses)", lowered):
+        score += 3
+    if re.search(r"\b(millions|billions|thousands)\b", lowered):
+        score += 2
+    if not re.search(r"\b(revenues?|net sales)\b", lowered):
+        return 0
+    return score
+
+
+def extract_segment_table(text: str, report_date: str) -> dict:
+    """Read complete, explicitly labelled segment revenue tables.
+
+    Supports row-oriented disclosures and column-oriented financial tables.
+    Rejects incomplete, ambiguous or non-reconciling tables. Uses reported
+    numbers, never inferred residuals. Dollar units in domestic filings are
+    checked against the USD consolidated observations by the caller when
+    available.
+    """
+    from decimal import Decimal, InvalidOperation
+
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    year = report_date[:4]
+    number_pattern = re.compile(r"(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?")
+
+    def cells(line):
+        return [cell.strip() for cell in line.split("|")
+                if cell.strip() and cell.strip() not in {"$", "%"}]
+
+    def amount(cell):
+        if cell in {"—", "–", "-"}:
+            return Decimal(0)
+        if not number_pattern.fullmatch(cell):
+            return None
+        try:
+            return Decimal(cell.replace(",", ""))
+        except InvalidOperation:
+            return None
+
+    def labels(row):
+        return [cell for cell in cells(row) if cell != year]
+
+    def scale(context):
+        if re.search(r"\b(?:CAD|AUD|HKD|EUR|GBP|JPY|CNY)\b|Canadian dollars",
+                     context, re.I):
+            return None
+        matches = re.findall(r"\b(?:in|dollars in|\$ in)\s+(millions|billions|thousands)\b",
+                             context, re.I)
+        # Standard headings such as "(in millions)" and "($ in millions)".
+        if not matches or len(set(m.lower() for m in matches)) != 1:
+            return None
+        return {"millions": 10**6, "billions": 10**9, "thousands": 10**3}[matches[0].lower()]
+
+    def build(names, values, factor, evidence, context):
+        if not factor or len(names) != len(values) - 1 or len(names) < 2:
+            return {}
+        if any(value is None or value < 0 for value in values):
+            return {}
+        total = values[-1]
+        if total <= 0 or sum(values[:-1]) != total:
+            return {}
+        if len(set(name.casefold() for name in names)) != len(names):
+            return {}
+        if any(not name or re.search(r"\b(total|subtotal)\b", name, re.I)
+               for name in names):
+            return {}
+        if "$" not in evidence and not re.search(r"\bUSD\b|dollars", context, re.I):
+            return {}
+        return {
+            "period_end": report_date,
+            "currency": "USD",
+            "total_revenue": float(total * factor),
+            "total_evidence": evidence,
+            "segments": [
+                {"name": name, "revenue": float(value * factor), "evidence": evidence}
+                for name, value in zip(names, values[:-1], strict=True)
+                if value > 0
+            ],
+        }
+
+    # Column-oriented: explicit reportable segment context followed by
+    # a header ending in Total and a revenue/net sales row for the latest year.
+    for index, line in enumerate(lines):
+        if "|" not in line:
+            continue
+        header = labels(line)
+        if len(header) < 3 or header[-1].casefold() not in {"total", "consolidated"}:
+            continue
+        if any(amount(cell) is not None for cell in header):
+            continue
+        context = "\n".join(lines[max(0, index - 12):index + 1])
+        if not re.search(r"reportable segment|business segment|segment information", context, re.I):
+            continue
+        subsequent = lines[index + 1:index + 23]
+        for offset, row in enumerate(subsequent):
+            rc = cells(row)
+            if not rc:
+                continue
+            before = "\n".join(lines[max(0, index - 12):index + offset + 2])
+            # Use only the first revenue row for the current-year table.
+            date_context = "\n".join(lines[max(0, index - 2):index + offset + 1])
+            years = re.findall(r"\b20\d{2}\b", date_context)
+            if not years or years[-1] != year:
+                continue
+            labelled = rc[0].casefold() in {"revenue", "revenues", "net sales", "total revenues", "total net sales"}
+            if labelled and len(rc) == len(header) + 1:
+                result = build(header[:-1], [amount(cell) for cell in rc[1:]],
+                               scale(before), row, before)
+                if result:
+                    return result
+
+            # A disaggregation table may report contract revenue, other
+            # revenue, then an unlabeled grand-total row. Verify each column.
+            if (offset >= 2 and len(rc) == len(header)
+                    and all(amount(cell) is not None for cell in rc)):
+                previous = cells(subsequent[offset - 1])
+                subtotal = cells(subsequent[offset - 2])
+                if (previous and subtotal and previous[0].casefold() == "other revenues"
+                        and subtotal[0].casefold() == "total"
+                        and len(previous) == len(subtotal) == len(rc) + 1):
+                    totals = [amount(cell) for cell in rc]
+                    extra = [amount(cell) for cell in previous[1:]]
+                    contracts = [amount(cell) for cell in subtotal[1:]]
+                    if (None not in extra + contracts
+                            and all(a + b == c for a, b, c in zip(extra, contracts, totals))):
+                        result = build(header[:-1], totals, scale(before), row, before)
+                        if result:
+                            return result
+
+    # Row-oriented: explicit revenue-by-reportable-segment heading, year,
+    # scale, one row per segment followed by a reported total.
+    for index, line in enumerate(lines):
+        if not re.search(r"(revenues?|net sales)\s+by\s+(reportable |business )?segments?", line, re.I):
+            continue
+        if "|" in line:
+            continue
+        names, values, evidence, context = [], [], [], [line]
+        for row in lines[index + 1:index + 20]:
+            context.append(row)
+            rc = cells(row)
+            if "|" not in row:
+                if names:
+                    break
+                continue
+            if len(rc) < 2 or amount(rc[1]) is None or amount(rc[0]) is not None:
+                if names:
+                    break
+                continue
+            if not names:
+                # The first dated column must be the current fiscal year.
+                headings = [re.findall(r"\b20\d{2}\b", heading)
+                            for heading in context[:-1] if "|" in heading]
+                dated = [years for years in headings if years]
+                if dated and dated[-1][0] != year:
+                    break
+                if not re.search(rf"\b{year}\b", "\n".join(context[:-1])):
+                    break
+            if rc[0].casefold() in {"total", "total revenues", "total revenue", "total net sales"}:
+                result = build(names, [*values, amount(rc[1])],
+                               scale("\n".join(context)), "\n".join([*evidence, row]),
+                               "\n".join(context))
+                if result:
+                    return result
+                break
+            names.append(rc[0])
+            values.append(amount(rc[1]))
+            evidence.append(row)
+    return {}

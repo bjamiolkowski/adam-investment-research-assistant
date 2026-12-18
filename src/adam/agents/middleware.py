@@ -50,11 +50,20 @@ def handle_tool_errors(
     except httpx.RequestError:
         message = "The request to the data provider failed."
 
-    except ValueError:
-        message = (
-            "The tool could not process the request. "
-            "Check its arguments and configuration."
-        )
+    except ValueError as exc:
+        if request.tool_call.get("name") == "value_company" and any(
+            phrase in str(exc) for phrase in (
+                "per-share basis", "different share class", "free cash flow",
+                "financial observations", "shares outstanding", "issuer identity",
+                "USD market quote", "valid closing price", "Cost of equity",
+            )
+        ):
+            message = str(exc)
+        else:
+            message = (
+                "The tool could not process the request. "
+                "Check its arguments and configuration."
+            )
 
     except RuntimeError:
         message = "The tool could not complete the requested operation."

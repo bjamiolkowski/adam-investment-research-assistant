@@ -138,11 +138,6 @@ FINANCIAL_METRICS: dict[str, FinancialMetric] = {
         description="Total debt classified as current.",
         metric_type="instant",
     ),
-    "debt_current": FinancialMetric(
-        tag="DebtCurrent",
-        description="Total debt classified as current.",
-        metric_type="instant",
-    ),
     "short_term_borrowings": FinancialMetric(
         tag="ShortTermBorrowings",
         description="Outstanding short-term borrowings.",

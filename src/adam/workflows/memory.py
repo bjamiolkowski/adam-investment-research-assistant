@@ -9,7 +9,10 @@ from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from langgraph.checkpoint.sqlite import SqliteSaver
 
 
-DEFAULT_MEMORY_PATH = Path("data/memory.sqlite")
+from adam.config import ROOT_DIR
+
+
+DEFAULT_MEMORY_PATH = ROOT_DIR / "data" / "memory.sqlite"
 
 
 @contextmanager

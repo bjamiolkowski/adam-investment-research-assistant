@@ -249,3 +249,22 @@ def test_missing_payload(metadata, dependencies):
             [metadata],
             dependencies.embeddings,
         )
+
+def test_segment_tables_supplement_semantic_results(metadata, dependencies, monkeypatch):
+    segment = _make_match(metadata, "segment-table", 0.1).payload
+    segment["parent_text"] = """Net sales by reportable segment
+(in millions)
+2026 | 2025
+Compute | $ | 60 | 50
+Graphics | $ | 40 | 30
+Total net sales | $ | 100 | 80
+"""
+    dependencies.search.return_value = [_make_match(metadata, "semantic", 0.9)]
+    monkeypatch.setattr(retriever, "iter_filing_parents", Mock(return_value=[segment]))
+    results = retriever.retrieve_filing_context(
+        dependencies.client, "Revenue by reportable segment", [metadata],
+        dependencies.embeddings, top_k=1,
+    )
+    assert [row["parent_id"] for row in results] == ["semantic", "segment-table"]
+    assert results[-1]["retrieval_method"] == "segment_table"
+    assert results[-1]["score"] is None

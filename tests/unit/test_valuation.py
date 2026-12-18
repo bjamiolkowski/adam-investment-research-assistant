@@ -77,6 +77,7 @@ def valuation_inputs(monkeypatch):
     })
     shares = Mock()
     shares.invoke.return_value = {
+        "cik": 1234,
         "observations": [{"end": "2026-02-01", "val": 100}],
         "warnings": [],
     }
@@ -91,6 +92,8 @@ def valuation_inputs(monkeypatch):
     monkeypatch.setattr(valuation, "analyze_earnings_quality", earnings)
     monkeypatch.setattr(valuation, "get_financial_metric", shares)
     monkeypatch.setattr(valuation, "get_market_quote", quote)
+    monkeypatch.setattr(valuation, "get_company_submissions",
+                        Mock(return_value={"tickers": ["TEST"]}))
     return earnings, shares, quote
 
 
@@ -146,4 +149,18 @@ def test_value_company_currency_mismatch(valuation_inputs):
     _, _, quote = valuation_inputs
     quote.invoke.return_value["currency"] = "EUR"
     with pytest.raises(ValueError, match="USD market quote"):
+        _value_company()
+
+def test_value_company_multiple_share_classes(valuation_inputs):
+    _, _, quote = valuation_inputs
+    valuation.get_company_submissions.return_value = {"tickers": ["TEST", "TEST-B"]}
+    with pytest.raises(ValueError, match="share classes"):
+        _value_company()
+    quote.invoke.assert_not_called()
+
+
+def test_value_company_wrong_quote(valuation_inputs):
+    _, _, quote = valuation_inputs
+    quote.invoke.return_value["symbol"] = "TEST-B"
+    with pytest.raises(ValueError, match="different share class"):
         _value_company()

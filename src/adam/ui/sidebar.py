@@ -2,11 +2,13 @@
 
 import streamlit as st
 
-from adam.ui.session import clear_history, delete_research, new_research, open_research
+from adam.ui.session import clear_history, delete_research, navigate, new_research, open_research
 
 
 def render_sidebar() -> None:
     """Render navigation, history, and research controls."""
+    pending = bool(st.session_state.pending_research)
+    page = st.session_state.page
     with st.sidebar:
         with st.container(key="sidebar-shell", gap="small"):
             st.html(
@@ -15,25 +17,28 @@ def render_sidebar() -> None:
             )
             st.divider()
             st.button("New Research", icon=":material/add:", key="new-research",
-                      width="stretch", on_click=new_research)
-            st.button("Research", icon=":material/search:", key="nav-research",
-                      width="stretch", on_click=new_research)
-            st.button("Analyses", icon=":material/layers:", key="nav-analyses",
-                      width="stretch", disabled=True)
-            st.button("Settings", icon=":material/settings:", key="nav-settings",
-                      width="stretch", disabled=True)
+                      width="stretch", on_click=new_research, disabled=pending)
+            for label, icon, target in (
+                ("Research", "search", "research"),
+                ("Analyses", "layers", "analyses"),
+                ("Settings", "settings", "settings"),
+            ):
+                with st.container(key=f"nav-item-{target}" + ("-active" if page == target else "")):
+                    st.button(label, icon=f":material/{icon}:", key=f"nav-{target}",
+                              width="stretch", on_click=navigate, args=(target,),
+                              disabled=pending and target != "research")
             st.divider()
             st.caption("ANALYSIS HISTORY")
             for ticker, entry in reversed(list(st.session_state.history.items())):
                 title, date = entry["title"], entry["date"]
-                selected = ticker == st.session_state.active_research
+                selected = ticker == st.session_state.active_research and page == "research"
                 suffix = "-active" if selected else ""
                 key = f"history-{ticker.replace('.', '-')}{suffix}"
                 with st.container(key=key, gap=None):
                     label, menu = st.columns([5, 1], gap="small", vertical_alignment="center")
                     with label:
                         st.button(title, key=f"open-{ticker}", width="stretch",
-                                  on_click=open_research, args=(ticker,))
+                                  on_click=open_research, args=(ticker,), disabled=pending)
                         st.caption(date)
                     with menu:
                         st.button(
@@ -43,6 +48,7 @@ def render_sidebar() -> None:
                             width="stretch",
                             on_click=delete_research,
                             args=(ticker,),
+                            disabled=pending,
                         )
             if not st.session_state.history:
                 st.caption("No saved analyses.")
@@ -52,5 +58,5 @@ def render_sidebar() -> None:
                     st.write("Delete all saved analyses?")
                     st.caption("This action cannot be undone.")
                     st.button("Confirm", key="clear-history", on_click=clear_history,
-                              disabled=not st.session_state.history)
+                              disabled=pending or not st.session_state.history)
                 st.caption("A.D.A.M. | Investment Research")

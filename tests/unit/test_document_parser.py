@@ -186,3 +186,37 @@ def test_empty_document():
 
     with pytest.raises(ValueError, match="no readable text"):
         parse_filing(document)
+
+@pytest.mark.parametrize("heading", ["Net sales by reportable segment", "Revenue by business segment"])
+def test_extract_segment_revenue_table(heading):
+    from adam.rag.document_parser import extract_segment_table
+
+    text = f"""{heading}
+(in millions)
+2026 | 2025 | 2024
+Americas | $ | 60 | 50 | 40
+Europe | $ | 40 | 30 | 20
+Total net sales | $ | 100 | 80 | 60
+"""
+    result = extract_segment_table(text, "2026-09-30")
+    assert result["total_revenue"] == 100_000_000
+    assert [segment["revenue"] for segment in result["segments"]] == [60_000_000, 40_000_000]
+    assert not extract_segment_table(text.replace("100 |", "110 |"), "2026-09-30")
+    assert not extract_segment_table(text.replace("2026 | 2025", "2025 | 2026"), "2026-09-30")
+    assert not extract_segment_table(text, "2027-09-30")
+
+
+def test_extract_segment_revenue_reconciliation():
+    from adam.rag.document_parser import extract_segment_table
+
+    text = """Revenue disaggregated by reportable segment
+(dollars in millions)
+2025 | Rail | Energy | Insurance | Total
+Total | $ | 20 | 30 | 10 | 60
+Other revenues | 3 | 2 | 35 | 40
+$ | 23 | 32 | 45 | 100
+"""
+    result = extract_segment_table(text, "2025-12-31")
+    assert result["total_revenue"] == 100_000_000
+    assert len(result["segments"]) == 3
+    assert not extract_segment_table(text.replace("23 | 32", "24 | 31"), "2025-12-31")

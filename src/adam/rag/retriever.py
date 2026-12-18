@@ -1,5 +1,7 @@
 """Hierarchical retrieval of financial filing context."""
 
+import re
+
 from langchain_core.embeddings import Embeddings
 from qdrant_client import QdrantClient
 
@@ -8,7 +10,8 @@ from adam.config import (
     RAG_RETRIEVAL_TOP_K,
 )
 from adam.rag.document_loader import FilingMetadata
-from adam.rag.vector_store import search_filing_chunks
+from adam.rag.document_parser import extract_segment_table, segment_table_score
+from adam.rag.vector_store import iter_filing_parents, search_filing_chunks
 
 
 def retrieve_filing_context(
@@ -25,14 +28,16 @@ def retrieve_filing_context(
     chunks with their source metadata.
 
     Each parent's score corresponds to its highest-scoring
-    retrieved child chunk.
+    retrieved child chunk. For segment revenue requests, up to eight
+    additional source tables per filing may be returned without a
+    similarity score.
 
     Args:
         client: Initialized Qdrant client.
         query: Natural language search query.
         filings: Indexed financial filings belonging to one company.
         embeddings: Embedding model used for indexing and retrieval.
-        top_k: Maximum number of parent chunks to return.
+        top_k: Maximum number of semantic parent chunks to return.
 
     Returns:
         Ranked parent chunks with matching child text,
@@ -115,5 +120,34 @@ def retrieve_filing_context(
 
         if len(results) >= top_k:
             break
+
+    # For segment revenue, semantic similarity alone can miss the relevant
+    # numeric tables. Supplement it with a bounded, filing-specific table
+    # search; prefer complete, reconciled tables over loosely related prose.
+    if re.search(r"segment", query, re.I) and re.search(r"revenue|sales", query, re.I):
+        for filing in {item.accession_number: item for item in filings}.values():
+            candidates = []
+            for payload in iter_filing_parents(client, filing):
+                text = payload["parent_text"]
+                score = segment_table_score(text)
+                if score:
+                    complete = bool(extract_segment_table(text, filing.report_date))
+                    candidates.append((complete, score, payload))
+            candidates.sort(key=lambda item: (item[0], item[1]), reverse=True)
+            for _, _, payload in candidates[:8]:
+                if payload["parent_id"] in seen_parents:
+                    continue
+                seen_parents.add(payload["parent_id"])
+                results.append({
+                    "parent_id": payload["parent_id"],
+                    "score": None,
+                    "retrieval_method": "segment_table",
+                    "text": payload["parent_text"],
+                    "matched_child_text": payload["child_text"],
+                    **{key: payload.get(key) for key in (
+                        "ticker", "cik", "accession_number", "form", "report_date",
+                        "filing_date", "part", "item", "section", "source",
+                    )},
+                })
 
     return results

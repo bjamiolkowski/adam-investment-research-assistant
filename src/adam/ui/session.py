@@ -8,6 +8,7 @@ from langgraph.types import Command
 from langchain_core.messages import HumanMessage
 
 from adam.llm import create_chat_model
+from adam.ui.preferences import Preferences, load_preferences
 from adam.workflows.memory import load_completed_research, open_memory
 from adam.workflows.research_workflow import create_research_workflow
 
@@ -16,6 +17,13 @@ def initialize_session() -> None:
     """Initialize session state and restore saved research history."""
     st.session_state.setdefault("active_research", None)
     st.session_state.setdefault("pending_research", None)
+    st.session_state.setdefault("page", "research")
+    if "preferences" not in st.session_state:
+        try:
+            st.session_state.preferences = load_preferences()
+        except (OSError, ValueError):
+            st.session_state.preferences = Preferences()
+            st.warning("Local preferences could not be read. Using defaults.")
 
     if "history" not in st.session_state:
         st.session_state.history = {}
@@ -41,6 +49,7 @@ def initialize_session() -> None:
                 "query": query,
                 "title": query,
                 "date": date,
+                "timestamp": entry["timestamp"],
                 "result": result,
             }
 
@@ -56,12 +65,19 @@ def initialize_session() -> None:
             )
 
 
+def navigate(page: str) -> None:
+    if page in {"research", "analyses", "settings"}:
+        st.session_state.page = page
+
+
 def new_research() -> None:
     st.session_state.active_research = None
+    navigate("research")
 
 
 def open_research(thread_id: str) -> None:
     st.session_state.active_research = thread_id
+    navigate("research")
 
 
 def successful_records(result: dict) -> list[dict]:
@@ -75,7 +91,8 @@ def successful_records(result: dict) -> list[dict]:
 
 def company_quote(result: dict) -> dict:
     """Identify a single company and use the recorded quote, if available."""
-    records = successful_records(result)
+    records = [record for record in successful_records(result)
+               if record.get("tool") != "get_exchange_rate"]
     symbols = {
         str(value).strip().upper().replace(".", "-")
         for record in records
@@ -146,6 +163,7 @@ def _store_result(thread_id: str, query: str, result: dict) -> None:
     st.session_state.history[thread_id] = {
         "query": query, "title": title,
         "date": datetime.now().strftime("%b %d, %Y, %H:%M"),
+        "timestamp": datetime.now().astimezone().isoformat(),
         "result": result,
     }
     st.session_state.pending_research = None
@@ -157,6 +175,7 @@ def _invoke(thread_id: str, query: str, payload) -> None:
         workflow = create_research_workflow(
             create_chat_model(), checkpointer=checkpointer,
             require_approval=True,
+            valuation_defaults=st.session_state.preferences.valuation.model_dump(),
         )
         result = workflow.invoke(
             payload, config={"configurable": {"thread_id": thread_id}}
@@ -187,7 +206,7 @@ def delete_research(thread_id: str) -> None:
         checkpointer.delete_thread(thread_id)
     st.session_state.history.pop(thread_id, None)
     if st.session_state.active_research == thread_id:
-        new_research()
+        st.session_state.active_research = None
 
 
 def clear_history() -> None:

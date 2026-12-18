@@ -5,7 +5,9 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-load_dotenv()
+ROOT_DIR = Path(__file__).resolve().parents[2]
+
+load_dotenv(ROOT_DIR / ".env")
 
 # LLM configuration
 DEFAULT_LLM_PROVIDER = os.getenv("LLM_PROVIDER", "openai")
@@ -29,7 +31,7 @@ SEC_EDGAR_TIMEOUT = 30.0
 
 # RAG configuration
 DEFAULT_EMBEDDING_MODEL = "text-embedding-3-small"
-FILING_INDEX_DIR = Path("data/filings")
+FILING_INDEX_DIR = ROOT_DIR / "data" / "filings"
 
 RAG_PARENT_CHUNK_SIZE = 4000
 RAG_PARENT_CHUNK_OVERLAP = 300

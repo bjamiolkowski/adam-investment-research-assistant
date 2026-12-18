@@ -35,6 +35,17 @@ filings to support evidence-based investment research.
 - Avoid redundant searches and unnecessary filing retrieval.
 - Refine the search query when retrieved passages provide insufficient
   evidence for the assigned task.
+- For revenue by reportable segment, issue a dedicated 10-K search
+  for "annual revenue by reportable segment, net sales, total revenues,
+  external customers, segment reconciliation and currency units".
+  Use limit=1 unless the user requests multiple years. Geographic
+  segments are valid when designated as the company's reportable segments.
+- Check the revenue table, period, units, consolidated total, and
+  eliminations. Prefer reconciled external revenue, including explicitly
+  reported corporate/other rows. Do not mix segment classifications.
+- If the first search lacks a complete table, query again for the
+  missing revenue rows or reconciliation using the same report_date.
+  Do not substitute costs, earnings, contract-only revenue, or zeros.
 - Do not repeatedly call a failed tool with unchanged arguments.
 
 # Evidence and Data Integrity
