@@ -83,9 +83,9 @@ def render_research_input() -> None:
 def _number(value, pattern: str) -> str:
     try:
         number = float(value)
-        return format(number, pattern) if math.isfinite(number) else "—"
+        return format(number, pattern) if math.isfinite(number) else "N/A"
     except (ValueError, TypeError):
-        return "—"
+        return "N/A"
 
 
 @st.cache_data(ttl=300, show_spinner=False)
@@ -99,7 +99,7 @@ def _market_quote(symbol: str, exchange: str | None = None) -> dict:
 
         if isinstance(quote, dict) and quote.get("status") != "error":
             returned = str(quote.get("symbol") or symbol).upper().replace(".", "-")
-            if returned == symbol.upper().replace(".", "-") and _number(quote.get("close"), ",.2f") != "—":
+            if returned == symbol.upper().replace(".", "-") and _number(quote.get("close"), ",.2f") != "N/A":
                 return quote
 
     except Exception as exc:
@@ -148,8 +148,8 @@ def render_company_header(result: dict) -> dict:
 
     number = _number(quote.get("close"), ",.2f")
 
-    if number == "—":
-        price = "—"
+    if number == "N/A":
+        price = "N/A"
     elif currency == "USD":
         price = f"${number}"
     else:
@@ -166,12 +166,12 @@ def render_company_header(result: dict) -> dict:
 
     change_label = f"{change}%"
 
-    if absolute_change != "—":
+    if absolute_change != "N/A":
         change_label += f" ({absolute_change})"
 
     change_html = (
         f'<span class="{color}">{escape(change_label)}</span>'
-        if change != "—" else ""
+        if change != "N/A" else ""
     )
 
     price_date = quote.get("datetime")

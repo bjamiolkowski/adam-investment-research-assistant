@@ -23,8 +23,14 @@ Keep credentials out of version control.
   company and the standard plan covers market quote, business, segments,
   risks, annual financials and (if enabled) an illustrative DCF.
 - Approve the plan before research runs. The default illustrative DCF
-  uses 5% annual FCF growth, 10% cost of equity, 2% terminal growth and
-  five forecast years. These are configurable assumptions, not a forecast.
+  uses an owner-earnings-inspired cash flow proxy, 10% cost of equity,
+  2% terminal growth and ten forecast years. Automatic initial growth is
+  the lower of comparable historical adjusted operating cash flow
+  and revenue CAGRs (operating CAGR alone if revenue is unavailable),
+  bounded at -10% and 25%, fading linearly to terminal growth. When
+  comparable operating history is unavailable, initial growth uses terminal
+  growth. Settings permits manual Base initial growth. Bear/Base/Bull are
+  conditional sensitivity cases, not Buffett/Graham prescribed rates.
   Requests with explicit assumptions retain their own scope.
 - **Analyses** lists saved reports with search, sorting, open, Markdown
   export and permanent deletion. The research sidebar also supports history.
@@ -44,9 +50,73 @@ Keep credentials out of version control.
 - Revenue charts use reported segment classifications and reconciled
   amounts, with source extraction for other table formats. An incomplete
   breakdown must not be interpreted as zero revenue.
-- DCF uses reported annual free cash flow as a proxy for equity cash flow.
-  Automatic valuation is withheld when the listed share basis is ambiguous.
-  Multiple listed share classes are not automatically converted.
+- DCF prefers verified trailing four-quarter cash flow, falling back to the
+  latest annual period. The proxy deducts reported SBC when available from
+  operating cash flow. It projects adjusted operating cash and total CAPEX
+  separately, retaining at least the actual current investment intensity in
+  year one. Bear/Base/Bull use centered -5/0/+5 percentage-point growth
+  sensitivity (narrowed near -100%); only the automatic historical Base
+  is capped at 25%. When three consecutive comparable annual observations
+  support positive net physical investment and historical growth,
+  replacement CAPEX is approximated using depreciation (total D&A only when
+  comparable tangible depreciation is unavailable). The ratio to adjusted
+  operating cash is the greater of the historical three-year median and the
+  latest comparable observation. Net CAPEX intensity is estimated as
+  the upper quartile/median/lower quartile of three annual (CAPEX minus
+  depreciation) / adjusted OCF ratios. It is scaled to next year's positive
+  growth relative to the lower comparable three-year OCF and revenue CAGR,
+  capped at 25%; below 5% use the historical total-CAPEX fallback rather
+  than extrapolating near-zero historical growth. No cash gain is divided by
+  tiny net CAPEX, and this is not a measured return on investment. An
+  unexplained excess current CAPEX burden declines linearly over the forecast.
+  The historical sensitivity is descriptive, not causal ROIC; it does not
+  measure reinvestment in expensed R&D or working capital. If insufficient
+  evidence supports this estimate, the historical-total-CAPEX
+  sensitivity (upper quartile/median/lower quartile with growth uplift during transition)
+  remains an explicitly labeled fallback. With insufficient comparable
+  investment history, the current CAPEX ratio is held constant.
+  Negative projected cash flows remain negative; a nonpositive terminal
+  cash flow or common-equity value cannot support a positive DCF estimate.
+  The model is a conditional proxy, not an observed split of maintenance
+  and growth CAPEX, full FCFE, or exact Buffett owner earnings. It does not
+  independently establish working capital requirements. Comparable adjusted OCF
+  margins converge toward the low/median/high margins of the last three
+  comparable annual periods, when aligned current revenue exists. For
+  nonfinancial companies with verified same-date balances and comparable
+  nonoperating interest income, surplus liquid assets are added separately.
+  The reserve assumes three months of reported operating expense; only cash
+  and reconciled current debt securities are eligible. Full gross nonoperating
+  interest is removed from historical and current OCF as a conservative
+  accrual proxy; debt interest is retained and net borrowing assumed zero.
+  Other financial assets are not separately valued. Missing or inconsistent
+  evidence disables the adjustment, not the underlying operating DCF.
+  Historical intensity, conversion and growth assumptions are sensitivity
+  inputs, not guarantees; no scenario is calibrated to the market price.
+  TTM revenue may be recovered using a single SEC concept over matching
+  quarters only if it agrees with existing observations. Graham-style margin of safety uses
+  (intrinsic value - price) / intrinsic value. Financial-sector and
+  conglomerate FCF proxies do not replace asset or sum-of-the-parts valuation.
+  Financial-sector results are labeled illustrative proxies, not reliable
+  intrinsic values or margin-of-safety signals.
+  Common-equity share counts and listed security types are verified from the
+  latest SEC 10-K/10-Q inline XBRL. Unlisted common classes are included.
+  A generic economic-rights resolver supports identical common rights,
+  explicit distribution ratios, and documented one-for-one conversion with a
+  joint dividend entitlement/policy. It uses no ticker-specific ratios.
+  Rights evidence may come from the preceding annual filing when the current
+  report has the same class inventory and mapping; the date and source are
+  retained. Voting rights alone are not economic rights. When listed
+  preferred claims can be reconciled to reported outstanding quantities and
+  same-date USD market quotes, their market value is deducted from the total
+  pre-distribution equity proxy. The resolver supports a single identified
+  preferred series and explicitly equal allocations of reported aggregate
+  depositary issuance reconciled to current outstanding counts and reporting
+  precision. The latter is a quantity estimate, not a guaranteed exact current
+  count. Unverified or unlisted preferred claims, missing prices, conflicting
+  quantities and unsupported rights are withheld rather than guessed. Conversion
+  shares and preferred dividends are not adjusted a second time. This is a
+  market-based common equity allocation, not an independent convertible,
+  capped-call, liquidation or sum-of-the-parts valuation.
 - All six research tabs are connected: Overview, Business & Moat,
   Financials, Valuation, Risks and Sources. The detailed numeric tabs use
   recorded tool outputs and do not request new financial data on reruns.

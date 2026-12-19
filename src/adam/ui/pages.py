@@ -77,11 +77,13 @@ def render_settings() -> None:
     with left:
         with st.container(border=True):
             st.subheader("Valuation defaults")
-            st.caption("Illustrative DCF scenario for unrestricted single-company research. "
+            st.caption("Illustrative DCF scenarios for unrestricted single-company research. "
                        "Each plan shows the assumptions before approval; explicit user assumptions take precedence.")
             with st.form("valuation-settings"):
                 enabled = st.toggle("Include illustrative DCF in full analyses", value=settings.valuation.enabled)
-                growth = st.number_input("Annual FCF growth (%)", min_value=-99.0, max_value=200.0,
+                automatic = st.toggle("Estimate initial growth from company history", value=settings.valuation.automatic_growth)
+                st.caption("Automatic Base growth: the lower comparable adjusted operating cash and revenue CAGR, capped at 25% (floor −10%); terminal growth if operating history is unavailable. Bear/Bull vary initial growth by five percentage points around Base (narrowed near −100%). The historical cap applies only to Base. Cash conversion, investment and surplus liquid assets require comparable evidence. Manual growth sets the Base case.")
+                growth = st.number_input("Manual initial operating cash growth (%)", min_value=-99.0, max_value=200.0,
                                          value=settings.valuation.growth_rate * 100, step=0.5)
                 discount = st.number_input("Cost of equity (%)", min_value=0.1, max_value=100.0,
                                            value=settings.valuation.discount_rate * 100, step=0.5)
@@ -91,7 +93,7 @@ def render_settings() -> None:
                                         value=settings.valuation.years, step=1)
                 if st.form_submit_button("Save valuation settings", type="primary", width="stretch"):
                     try:
-                        valuation = ValuationDefaults(enabled=enabled, growth_rate=growth/100,
+                        valuation = ValuationDefaults(enabled=enabled, automatic_growth=automatic, growth_rate=growth/100,
                                                       discount_rate=discount/100,
                                                       terminal_growth_rate=terminal/100, years=years)
                     except ValueError:

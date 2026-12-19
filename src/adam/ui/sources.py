@@ -11,12 +11,12 @@ def sources_html(records, failed_tools=(), display_quote=None):
     details = source_details(records)
     table = (data_table(
         ["Form", "Reporting Period End", "Filing Date", "Accession Number", "Source"],
-        [[doc["form"] or "—", doc["report_date"] or "—", doc["filing_date"] or "—",
+        [[doc["form"] or "N/A", doc["report_date"] or "N/A", doc["filing_date"] or "N/A",
           doc["accession_number"], link(doc["url"], "View filing")] for doc in docs],
         links=True,
-    ) if docs else paragraph("No SEC filing passages were retrieved in this analysis.", "adam-detail-muted"))
+    ) if docs else paragraph("No SEC filing was recorded for retrieval or verified inputs.", "adam-detail-muted"))
     register = card("Document Register (SEC)", "document",
-                    paragraph("Filings with recorded retrieved passages.", "adam-detail-subtitle") + table,
+                    paragraph("Filings with recorded retrieved passages or verified financial or valuation inputs.", "adam-detail-subtitle") + table,
                     "adam-document-table")
     if details["financial"]:
         financial = paragraph("SEC Company Facts (XBRL)") + paragraph(
@@ -42,13 +42,19 @@ def sources_html(records, failed_tools=(), display_quote=None):
         if not details["market"]:
             market += '<div class="adam-source-link">' + link("https://twelvedata.com/", "Provider") + '</div>' 
     notes = []
-    if docs:
+    if any(record.get("tool") == "search_company_filings" and record["data"].get("results")
+           for record in records):
         notes.append("Filings: hierarchical retrieval of relevant source passages. Retrieval does not establish claim-level citation coverage.")
     if details["financial"]:
         notes.append("Financials: reported SEC XBRL observations and deterministic financial calculations.")
+    if any(record["data"].get("financial_input_filings") for record in records):
+        notes.append("Balance-sheet fallback: complete, reconciled statement groups or directly "
+                     "reported totals from annual filings. Debt aggregates can include lease obligations.")
     if details["valuation"]:
-        notes.append("Valuation: equity DCF using a free cash flow proxy, conditional on explicit assumptions.")
-    notes.append("Unavailable or conflicting figures are withheld. Saved research results are historical snapshots; header quotes may refresh separately.")
+        notes.append("Valuation: equity DCF using recorded cash flow inputs and explicit scenario assumptions. New analyses use an owner-earnings-inspired proxy; older analyses retain their original methodology.")
+    if any(record["data"].get("preferred_valuation") for record in records):
+        notes.append("Preferred claims: reported SEC quantities, matched Twelve Data quotes, and a market-value deduction from total equity. Quantity and price dates may differ; see Valuation for the recorded reconciliation.")
+    notes.append("N/A means an input is unavailable, not verified or not applicable under the selected methodology. It is not zero. See recorded warnings for details. Saved analyses are historical snapshots.")
     if failed_tools:
         notes.append("Tools without successful results: " + ", ".join(sorted(set(failed_tools))) + ".")
     method = bullets(notes, "No methodology recorded.")

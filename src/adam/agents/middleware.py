@@ -56,6 +56,8 @@ def handle_tool_errors(
                 "per-share basis", "different share class", "free cash flow",
                 "financial observations", "shares outstanding", "issuer identity",
                 "USD market quote", "valid closing price", "Cost of equity",
+                "preferred equity", "Preferred equity", "Economic distribution rights",
+                "cash flow is nonpositive", "cash flow after economic adjustments",
             )
         ):
             message = str(exc)

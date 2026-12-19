@@ -68,6 +68,10 @@ FINANCIAL_METRICS: dict[str, FinancialMetric] = {
         tag="InterestExpenseNonoperating",
         description="Interest expense classified as nonoperating.",
     ),
+    "nonoperating_interest_income": FinancialMetric(
+        tag="InvestmentIncomeInterest",
+        description="Reported interest income on nonoperating securities; accrual proxy.",
+    ),
     "diluted_eps": FinancialMetric(
         tag="EarningsPerShareDiluted",
         description="Earnings per share adjusted for potential dilution.",
@@ -84,6 +88,11 @@ FINANCIAL_METRICS: dict[str, FinancialMetric] = {
         tag="PaymentsToAcquirePropertyPlantAndEquipment",
         description="Cash expenditures on property, equipment and productive assets.",
         fallback_tags=("PaymentsToAcquireProductiveAssets",),
+    ),
+    "depreciation": FinancialMetric(
+        tag="Depreciation",
+        description="Recognized depreciation of tangible productive assets.",
+        fallback_tags=("DepreciationDepletionAndAmortizationPropertyPlantAndEquipment",),
     ),
     "depreciation_and_amortization": FinancialMetric(
         tag="DepreciationDepletionAndAmortization",
@@ -123,6 +132,16 @@ FINANCIAL_METRICS: dict[str, FinancialMetric] = {
         description="Carrying value of cash and cash equivalents.",
         metric_type="instant",
     ),
+    "short_term_investments": FinancialMetric(
+        tag="ShortTermInvestments",
+        description="Reported short-term investments, excluding cash equivalents.",
+        metric_type="instant",
+    ),
+    "current_afs_debt_securities": FinancialMetric(
+        tag="AvailableForSaleSecuritiesDebtSecuritiesCurrent",
+        description="Current available-for-sale debt securities.",
+        metric_type="instant",
+    ),
     "current_assets": FinancialMetric(
         tag="AssetsCurrent",
         description="Assets classified as current.",
@@ -131,6 +150,11 @@ FINANCIAL_METRICS: dict[str, FinancialMetric] = {
     "current_liabilities": FinancialMetric(
         tag="LiabilitiesCurrent",
         description="Liabilities classified as current.",
+        metric_type="instant",
+    ),
+    "debt_and_capital_lease_obligations": FinancialMetric(
+        tag="DebtAndCapitalLeaseObligations",
+        description="Reported aggregate short- and long-term debt and capital lease obligations.",
         metric_type="instant",
     ),
     "debt_current": FinancialMetric(

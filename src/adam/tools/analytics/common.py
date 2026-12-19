@@ -1,6 +1,11 @@
 """Shared financial data preparation and response helpers."""
 
 from collections.abc import Iterable
+from math import isfinite
+
+import httpx
+
+from adam.tools.fundamental_data.balance_sheet import recover_annual_balance_inputs
 
 from adam.tools.fundamental_data.fundamental_data_tools import (
     get_company_fundamentals,
@@ -35,7 +40,79 @@ def get_annual_facts(
         for metric in metrics
     }
 
+    if "debt_and_capital_lease_obligations" in facts:
+        data = _recover_debt_inputs(data, facts, limit + extra_periods)
     return data, facts
+
+
+_DEBT_COMPONENTS = ("debt_current", "short_term_borrowings",
+                    "long_term_debt_current", "long_term_debt_noncurrent")
+_AGGREGATE_DEBT = "debt_and_capital_lease_obligations"
+
+
+def debt_at(facts, end):
+    """Use the existing debt definition first, then a reported full aggregate."""
+    total = calculate_total_debt(**{key: value(facts, key, end) for key in _DEBT_COMPONENTS})
+    if total is not None:
+        return total
+    aggregate = value(facts, _AGGREGATE_DEBT, end)
+    if isinstance(aggregate, (int, float)) and isfinite(aggregate) and aggregate >= 0:
+        return aggregate
+    return None
+
+
+def _recover_debt_inputs(data, facts, limit):
+    """Supplement missing annual debt/cash inputs from verified balance sheets."""
+    data = dict(data)
+    warnings, filings = [], {}
+    fundamentals = data["fundamentals"]
+    cik = str(data.get("cik") or "")
+    ends = period_ends(facts, facts.keys(), limit)
+    anchors = {
+        key: {row["end"]: row.get("val")
+              for row in fundamentals.get(key, {}).get("observations", [])}
+        for key in ("total_assets", "total_liabilities")
+    }
+    requests = {}
+    for end in ends:
+        missing = []
+        if debt_at(facts, end) is None:
+            missing.append(_AGGREGATE_DEBT)
+        if value(facts, "cash_and_equivalents", end) is None:
+            missing.append("cash_and_equivalents")
+        if missing and all(anchors[key].get(end) is not None for key in anchors):
+            requests[end] = {"metrics": missing, "assets": anchors["total_assets"][end],
+                             "liabilities": anchors["total_liabilities"][end]}
+    if requests and cik.isdigit() and 0 < int(cik) <= 9999999999:
+        try:
+            recovered, retrieval_warnings = recover_annual_balance_inputs(cik.zfill(10), requests)
+            warnings.extend(retrieval_warnings)
+            for metric, observations in recovered.items():
+                for end, observation in observations.items():
+                    if metric not in requests.get(end, {}).get("metrics", []):
+                        continue
+                    if value(facts, metric, end) is not None:
+                        continue
+                    facts[metric][end] = observation
+                    filing = observation["filing"]
+                    filings[filing["accession_number"]] = filing
+                    warnings.append(
+                        f"{metric}: {end} recovered from a reconciled SEC annual balance sheet "
+                        f"({filing['accession_number']})."
+                    )
+        except (httpx.HTTPError, ValueError, TypeError, KeyError) as error:
+            warnings.append(f"SEC balance-sheet fallback unavailable ({type(error).__name__}).")
+    for end in ends:
+        conventional = calculate_total_debt(
+            **{key: value(facts, key, end) for key in _DEBT_COMPONENTS})
+        if conventional is None and debt_at(facts, end) is not None:
+            warnings.append(
+                f"Total debt at {end} uses reported DebtAndCapitalLeaseObligations "
+                "(includes reported lease obligations); comparability to debt-only periods is limited."
+            )
+    data["financial_input_filings"] = list(filings.values())
+    data["balance_sheet_warnings"] = warnings
+    return data
 
 
 def period_ends(
@@ -141,7 +218,7 @@ def build_response(
     metrics: Iterable[str] = (),
 ) -> dict:
     """Build a consistent annual analysis response."""
-    warnings = list(warnings)
+    warnings = [*warnings, *data.get("balance_sheet_warnings", [])]
 
     if len(observations) < limit:
         warnings.append(
@@ -150,13 +227,18 @@ def build_response(
 
     for metric in metrics:
         metric_data = data["fundamentals"].get(metric, {})
+        # The aggregate is an optional alternative to standard debt components.
+        if metric == _AGGREGATE_DEBT and not metric_data.get("observations"):
+            continue
         warnings.extend(
-            f"{metric}: {warning}"
+            f"{metric} (Company Facts): {warning}"
             for warning in metric_data.get("warnings", [])
         )
 
     return {
         "ticker": data["ticker"],
+        "cik": data.get("cik"),
+        "financial_input_filings": data.get("financial_input_filings", []),
         "company_name": data["company_name"],
         "period": "annual",
         "currency": "USD",

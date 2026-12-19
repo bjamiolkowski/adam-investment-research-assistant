@@ -151,3 +151,214 @@ def test_empty_and_negative_charts_and_tabs_render():
     assert "No validated company DCF" in valuation_html(None)
     assert "No SEC filing" in sources_html([])
     assert "No categorized risk" in risks_html({})
+
+
+def test_berkshire_share_provenance():
+    from adam.ui.valuation import valuation_html
+    source = "https://www.sec.gov/Archives/edgar/data/1067983/000119312526452412/brka-20260930.htm"
+    data = {
+        "ticker": "BRK.B", "method": "equity_dcf", "share_listing_checked": True,
+        "share_basis": "class_b_equivalent", "share_conversion_ratio": 1500,
+        "share_class_counts": {"BRK.A": 480476, "BRK.B": 1403805594},
+        "share_basis_filing": {
+            "form": "10-Q", "report_date": "2026-09-30", "filing_date": "2026-11-02",
+            "accession_number": "0001193125-26-452412", "source": source, "cik": "0001067983",
+        },
+        "cik": "0001067983", "currency": "USD", "source": "SEC EDGAR; Twelve Data",
+        "assumptions": {"shares_outstanding": 2124519594},
+    }
+    records = [{"tool": "value_company", "status": "success", "data": data}]
+    assert "Equivalent Class B Shares" in valuation_html(data)
+    assert "480,476" in valuation_html(data)
+    assert "1,403,805,594" in valuation_html(data)
+    assert source in valuation_html(data)
+    assert source in sources_html(records)
+    assert len(document_register(records)) == 1
+    assert not document_register([{"tool": "value_company", "data": {
+        **data, "share_listing_checked": False}}])
+
+
+def test_generic_share_provenance_and_annual_rights():
+    recent = "https://www.sec.gov/Archives/edgar/data/1234/000000123426000002/q.htm"
+    annual = "https://www.sec.gov/Archives/edgar/data/1234/000000123426000001/k.htm"
+    data = {
+        "ticker": "XYZ-C", "share_listing_checked": True, "share_basis": "class_equivalent",
+        "share_target_class": "Class C",
+        "share_class_counts": {"Class A": 100, "Class B": 50, "Class C": 25},
+        "share_economic_weights": {"Class A": 8, "Class B": 2, "Class C": 1},
+        "share_basis_filing": {"form": "10-Q", "accession_number": "0000001234-26-000002", "source": recent},
+        "share_rights_filing": {"form": "10-K", "accession_number": "0000001234-26-000001", "source": annual},
+        "assumptions": {"shares_outstanding": 925},
+    }
+    records = [{"tool": "value_company", "status": "success", "data": data}]
+    html = valuation_html(data)
+    assert "Equivalent Class C Shares" in html
+    assert "Class A: 100 × 8" in html
+    assert recent in html and annual in html
+    assert len(document_register(records)) == 2
+    assert annual in sources_html(records)
+
+
+def test_unavailable_values_render_na_not_numeric_zero():
+    from adam.ui.dashboard_components import fmt_money, fmt_pct, fmt_ratio, metric_table
+    assert fmt_money(None) == fmt_pct(None) == fmt_ratio(None) == "N/A"
+    assert fmt_pct(0) == "0.0%"
+    assert fmt_ratio(0) == "0.00×"
+    assert 'class="adam-na">N/A' in metric_table([("ROIC", fmt_pct(None))])
+
+
+def test_recovered_financial_filings_appear_in_sources():
+    source = "https://www.sec.gov/Archives/edgar/data/1067983/000119312526083899/brka-20251231.htm"
+    records = [{"tool": "analyze_financial_strength", "data": {
+        "ticker": "TEST", "cik": 1067983, "source": "SEC EDGAR",
+        "financial_input_filings": [{
+            "form": "10-K", "report_date": "2025-12-31", "filing_date": "2026-03-02",
+            "accession_number": "0001193125-26-083899", "source": source,
+        }],
+        "warnings": ["current_ratio: N/A; missing classified balances."],
+    }}]
+    assert document_register(records)[0]["url"] == source
+    html = sources_html(records)
+    assert source in html
+    assert "Balance-sheet fallback" in html
+    assert "current_ratio: N/A" in html
+
+
+def test_owner_earnings_proxy_summary_and_projection():
+    from adam.tools.analytics.valuation import calculate_intrinsic_value
+    data = calculate_intrinsic_value(100e9, 20e9, .25, .10, .02, 10, 100, fade_growth=True)
+    data.update(currency="USD", valuation_model="owner_earnings_proxy_dcf_v1",
+                cash_flow_basis="ttm_owner_earnings_proxy", financial_sector_proxy_only=True,
+                cash_flow_inputs={"reported_free_cash_flow": 110e9,
+                                  "stock_based_compensation": 10e9,
+                                  "stock_based_compensation_deducted": True,
+                                  "normalized_margin": .25,
+                                  "growth_source": "damped_historical_growth",
+                                  "historical_fcf_cagr": .6,
+                                  "historical_revenue_cagr": .5})
+    html = valuation_html(data)
+    assert "TTM Reported Free Cash Flow" in html
+    assert "Initial Cash Flow Growth" in html
+    assert "Financial-sector cash flow proxy only" in html
+    assert len(cash_flow_projection(data)) == 10
+    data["assumptions"]["growth_schedule"][-1] = .8
+    assert not cash_flow_projection(data)
+
+
+def test_recovery_scenario_in_valuation_html():
+    from adam.tools.analytics.valuation import calculate_intrinsic_value
+    data = calculate_intrinsic_value(-10e9, 10e9, 0, .1, .02, years=10,
+                                     recovery_cash_flow=50e9, recovery_years=5, fade_growth=True)
+    data.update(currency="USD", valuation_model="owner_earnings_proxy_dcf_v1",
+                recovery_scenario=True, cash_flow_basis="ttm_owner_earnings_proxy",
+                cash_flow_inputs={"reported_free_cash_flow": 20e9,
+                                  "stock_based_compensation": 30e9,
+                                  "stock_based_compensation_deducted": True,
+                                  "recovery_cash_flow": 50e9, "recovery_years": 5,
+                                  "historical_capex_burden": .5, "current_capex_burden": 1.07,
+                                  "growth_source": "recovery_conservative"})
+    html = valuation_html(data)
+    assert "Conditional CAPEX recovery scenario" in html
+    assert "Historical Recovery Target" in html
+    assert "Post-recovery Initial Growth" in html
+    assert "No reconciled cash flow assumptions" not in html
+    assert cash_flow_projection(data)[0][1] == -10e9
+
+
+def test_preferred_equity_bridge_ui():
+    from adam.ui.dashboard_data import preferred_equity_bridge
+    data = {"method": "equity_dcf", "currency": "USD", "market_price_date": "2026-12-18",
+            "share_listing_checked": True, "pv_forecast_cash_flows": 200,
+            "pv_terminal_value": 1000, "total_equity_value_before_preferred": 1200,
+            "preferred_market_value": 200, "intrinsic_equity_value": 1000,
+            "intrinsic_value_per_share": 10, "market_price": 8, "margin_of_safety_pct": 20,
+            "assumptions": {"shares_outstanding": 100},
+            "preferred_valuation": [{"symbol": "PREF", "quoted_units": 10,
+                                     "market_price": 20, "market_value": 200,
+                                     "quote_date": "2026-12-18", "currency": "USD"}]}
+    assert preferred_equity_bridge(data)[-1] == ("Common Equity Value", 1000)
+    assert not valuation_breakdown(data)
+    html = valuation_html(data)
+    assert "Less: Preferred Market Value" in html
+    assert "Common Equity Value" in html
+    assert "PREF" in html
+    assert "Signed common-equity reconciliation" in html
+    assert valuation_options([record("value_company", **data)], "TEST")
+    data["preferred_valuation"][0]["market_value"] = 100
+    assert not preferred_equity_bridge(data)
+    assert not valuation_options([record("value_company", **data)], "TEST")
+
+
+def _chart_svg(markup):
+    import base64
+    import re
+    import xml.etree.ElementTree as ET
+
+    return ET.fromstring(base64.b64decode(re.search(
+        r'data:image/svg\+xml;base64,([A-Za-z0-9+/=]+)', markup
+    ).group(1)))
+
+
+def test_all_bar_series_have_value_labels_and_missing_values_are_not_zero():
+    svg = _chart_svg(chart(["2023", "2024", "2025"], [
+        ("OCF", [12.5, 0, 0.02]), ("FCF", [-3.1, None, 2.4]),
+    ], "USD, billions"))
+    namespace = {"svg": "http://www.w3.org/2000/svg"}
+    labels = svg.findall(".//svg:text[@class='adam-chart-value']", namespace)
+    assert [label.text for label in labels] == ["12.5", "0.0", "0.02", "-3.1", "2.4"]
+    bars = svg.findall(".//svg:rect", namespace)
+    assert len(bars) == len(labels) == 5
+    for bar, label in zip(bars, labels):
+        if float(label.text) >= 0:
+            assert float(label.attrib["y"]) < float(bar.attrib["y"])
+        else:
+            assert float(label.attrib["y"]) > float(bar.attrib["y"]) + float(bar.attrib["height"])
+
+
+def test_dense_grouped_chart_labels_all_thirty_bars():
+    svg = _chart_svg(chart([f"Year {i}" for i in range(1, 11)], [
+        ("OCF", [190 + 35*i for i in range(10)]),
+        ("CAPEX", [10 + 2*i for i in range(10)]),
+        ("FCF", [180 + 33*i for i in range(10)]),
+    ], "USD, billions"))
+    namespace = {"svg": "http://www.w3.org/2000/svg"}
+    labels = svg.findall(".//svg:text[@class='adam-chart-value']", namespace)
+    assert len(labels) == 30
+    assert all("rotate(-90)" in label.attrib["transform"] for label in labels)
+    assert len({label.attrib["transform"] for label in labels}) == 30
+
+
+def test_overview_growth_labels_every_bar():
+    from adam.ui.dashboard_components import _growth_chart
+    from xml.etree import ElementTree as ET
+
+    svg = ET.fromstring(_growth_chart([(f"{2017+i}-12-31", i*1e9) for i in range(10)]))
+    labels = svg.findall(".//{http://www.w3.org/2000/svg}text[@class='adam-chart-value']")
+    assert [label.text for label in labels] == [f"{i:.1f}" for i in range(10)]
+
+
+def test_donut_uses_exact_annular_sectors_without_dash_wraparound():
+    from adam.ui.dashboard_components import donut, GOLD, BLUE
+
+    svg = _chart_svg(donut([("Forecast", 44.2), ("Terminal", 55.8)], "PV", "USD 4.8T"))
+    paths = svg.findall(".//{http://www.w3.org/2000/svg}path")
+    assert len(paths) == 2
+    assert [path.attrib["fill"] for path in paths] == [GOLD, BLUE]
+    first, second = [path.attrib["d"] for path in paths]
+    assert first.startswith("M 100.00000000 20.50000000")
+    assert second.startswith("M " + " ".join(first.split()[9:11]))
+    assert "A 79.5 79.5 0 1 1 100.00000000 20.50000000" in second
+    assert all(not any(key.startswith("stroke-dash") for key in node.attrib) for node in svg.iter())
+    assert not svg.findall(".//{http://www.w3.org/2000/svg}circle")
+
+
+def test_donut_full_ring_when_only_one_component_is_positive():
+    from adam.ui.dashboard_components import donut, BLUE
+
+    html = donut([("Forecast", 0), ("Terminal", 100)], "PV", "100")
+    svg = _chart_svg(html)
+    ring = svg.find(".//{http://www.w3.org/2000/svg}circle")
+    assert ring.attrib["stroke"] == BLUE
+    assert "stroke-dasharray" not in ring.attrib
+    assert "100.0%" in html
+    assert "No reconciled" in donut([("Forecast", -1), ("Terminal", 100)], "PV", "99")

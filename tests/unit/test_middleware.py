@@ -157,3 +157,11 @@ def test_sensitive_error_details_are_not_exposed(tool_request):
 
     assert result.status == "error"
     assert sensitive_value not in result.content
+
+def test_preferred_valuation_error_exposes_specific_reason(tool_request):
+    tool_request.tool_call["name"] = "value_company"
+    reason = "Preferred equity and common share quotes require the same observation date."
+    handler = Mock(side_effect=ValueError(reason))
+    result = handle_tool_errors.wrap_tool_call(tool_request, handler)
+    assert result.status == "error"
+    assert result.content == reason

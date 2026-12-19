@@ -39,7 +39,7 @@ def test_unrestricted_dashboard_scope(query, ticker):
 
 
 def test_full_plan_records_quote_risks_and_approved_dcf():
-    defaults = ValuationDefaults(growth_rate=.08, discount_rate=.12, years=7).model_dump()
+    defaults = ValuationDefaults(automatic_growth=False, growth_rate=.08, discount_rate=.12, years=7).model_dump()
     tasks = dashboard_tasks("NVDA", defaults)
     assert {task["agent"] for task in tasks} == {"analytics", "structured_data", "unstructured_data"}
     questions = "\n".join(task["question"] for task in tasks)
@@ -73,3 +73,16 @@ def test_display_quote_is_distinguished_from_research_provenance():
     assert "No market data recorded by research tools" in html
     assert "display only" in html
     assert "2026-01-02" in html
+
+
+def test_growth_defaults_and_legacy_settings_upgrade(tmp_path):
+    defaults = ValuationDefaults()
+    assert defaults.automatic_growth and defaults.years == 10
+    question = dashboard_tasks("NVDA", defaults.model_dump())[-1]["question"]
+    assert "growth_rate=None" in question and "years=10" in question
+    path = tmp_path / "settings.json"
+    path.write_text('{"valuation":{"growth_rate":0.05,"years":5}}')
+    assert load_preferences(path).valuation == defaults
+    path.write_text('{"valuation":{"growth_rate":0.08,"years":7}}')
+    legacy = load_preferences(path).valuation
+    assert not legacy.automatic_growth and legacy.growth_rate == .08 and legacy.years == 7

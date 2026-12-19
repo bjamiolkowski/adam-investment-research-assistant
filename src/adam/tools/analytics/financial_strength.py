@@ -3,7 +3,7 @@
 from adam.tools.analytics.common import (
     aligned_value,
     build_response,
-    calculate_total_debt,
+    debt_at,
     get_annual_facts,
     period_ends,
     ratio,
@@ -12,6 +12,7 @@ from adam.tools.analytics.common import (
 )
 
 _METRICS = (
+    "debt_and_capital_lease_obligations",
     "short_term_borrowings",
     "debt_current",
     "long_term_debt_current",
@@ -50,14 +51,7 @@ def analyze_financial_strength(
             for metric in _METRICS
         }
 
-        total_debt = calculate_total_debt(
-            debt_current=values["debt_current"],
-            short_term_borrowings=values["short_term_borrowings"],
-            long_term_debt_current=values["long_term_debt_current"],
-            long_term_debt_noncurrent=values[
-                "long_term_debt_noncurrent"
-            ],
-        )
+        total_debt = debt_at(facts, end)
 
         cash = values["cash_and_equivalents"]
         net_debt = (
@@ -107,11 +101,24 @@ def analyze_financial_strength(
         })
 
     warnings = [
-        "Total debt requires reported debt components for the same period.",
+        "Total debt requires non-overlapping reported debt components or a verified aggregate "
+        "for the same period. Net debt subtracts cash and equivalents, not other investments.",
         "Missing financial observations are not treated as zero.",
         "Debt-to-equity, current ratio and interest coverage "
         "are expressed as multiples, not percentages.",
     ]
+
+    missing_reasons = {
+        "total_debt": "no complete reported debt components or verified aggregate",
+        "net_debt": "requires consolidated debt and cash equivalents",
+        "debt_to_equity": "requires consolidated debt and positive equity",
+        "current_ratio": "requires classified current assets and positive current liabilities",
+        "interest_coverage": "requires comparable operating income and positive interest expense",
+    }
+    for metric, reason in missing_reasons.items():
+        dates = [row["period_end"] for row in observations if row[metric] is None]
+        if dates:
+            warnings.append(f"{metric}: N/A for {', '.join(dates)}; {reason}.")
 
     if interest_fallback_periods:
         warnings.append(

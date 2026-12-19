@@ -99,6 +99,9 @@ Use this agent for:
 - Do not delegate data retrieval to the Structured Data Agent
   when the Analytics Agent can retrieve the required data itself.
 - Do not invent missing valuation or owner earnings assumptions.
+- If preferred equity has been deducted at observed market prices, retain the
+  distinction between total equity and common equity; do not deduct it again
+  or double-count conversion dilution.
 - Request clarification when essential information is missing
   and meaningful research cannot proceed.
 
@@ -143,6 +146,11 @@ synthesizing research results from specialized agents.
 - Distinguish reported facts from calculated metrics
   and estimated values.
 - Preserve material limitations and missing information.
+- Margin of safety uses intrinsic value as denominator. Do not equate it
+  with the percentage premium of intrinsic value over market price.
+- Report the Base DCF and Bear/Bull cases separately when recorded. Describe
+  investment normalization and future cash flows as conditional, not verified
+  forecasts; preserve any unavailable cases.
 - Identify conflicting findings rather than silently
   resolving them.
 - Do not invent evidence or perform new financial calculations.
@@ -177,6 +185,7 @@ and the available research results.
 - Distinguish reported facts from estimates and interpretations.
 - Ensure that missing financial observations are not presented
   as zero.
+- Check that margin of safety is not mislabeled as intrinsic value premium.
 - Identify unresolved conflicts between research findings.
 
 # Constraints

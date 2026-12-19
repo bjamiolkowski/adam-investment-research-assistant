@@ -819,3 +819,6 @@
 .adam-analysis-query { color: #c9d4df; font-size: .92rem; overflow-wrap: anywhere; }
 [class*="st-key-analysis-row-"] { background: var(--adam-panel); border-color: var(--adam-border); }
 [class*="st-key-nav-item-"] { border-radius: .55rem; }
+
+/* Missing observations are distinct from numeric zero and negative returns. */
+.adam-card .adam-na, .adam-cagr .adam-na { color: var(--adam-muted); font-weight: 400; }

@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 
 from adam.llm import create_chat_model
 from adam.rag.document_parser import extract_segment_table, segment_table_score
+from adam.ui.dashboard_components import _ring_sectors
 from adam.ui.overview import (
     _bullets,
     _image_icons,
@@ -204,9 +205,9 @@ def _competitive_position(sections: dict) -> str:
     competitors = sections.get("competitors", [])
 
     return _table([
-        ("Market", sections.get("market") or "—"),
-        ("Position", sections.get("market_position") or "—"),
-        ("Key Competitors", ", ".join(competitors) or "—"),
+        ("Market", sections.get("market") or "N/A"),
+        ("Position", sections.get("market_position") or "N/A"),
+        ("Key Competitors", ", ".join(competitors) or "N/A"),
     ])
 
 
@@ -515,13 +516,6 @@ def _segment_chart(data: dict) -> str:
     total = data["total_revenue"]
     currency = data["currency"]
 
-    chart_total = sum(
-        segment["revenue"] for segment in segments
-    )
-
-    circumference = 2 * math.pi * 66
-    offset = 0.0
-
     elements = [
         '<svg xmlns="http://www.w3.org/2000/svg" '
         'width="200" height="200" viewBox="0 0 200 200">',
@@ -529,6 +523,10 @@ def _segment_chart(data: dict) -> str:
         'fill="none" stroke="#293744" stroke-width="28"/>',
     ]
 
+    elements.extend(_ring_sectors(
+        [segment["revenue"] for segment in segments], SEGMENT_COLORS,
+        outer=80, inner=52,
+    ))
     legend = []
 
     for index, segment in enumerate(segments):
@@ -536,21 +534,6 @@ def _segment_chart(data: dict) -> str:
         revenue = segment["revenue"]
 
         percentage = revenue / total * 100
-        length = revenue / chart_total * circumference
-
-        if length > 0:
-            elements.append(
-                '<circle cx="100" cy="100" r="66" '
-                'fill="none" '
-                f'stroke="{color}" stroke-width="28" '
-                f'stroke-dasharray="{length:.6f} '
-                f'{circumference - length:.6f}" '
-                f'stroke-dashoffset="{-offset:.6f}" '
-                'transform="rotate(-90 100 100)"/>'
-            )
-
-        offset += length
-
         legend.append(
             '<div class="adam-segment-row">'
             f'<span class="adam-segment-dot" '

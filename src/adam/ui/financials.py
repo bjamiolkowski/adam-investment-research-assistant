@@ -22,7 +22,7 @@ def financials_html(snapshot):
     def billions(key):
         return [value / 1e9 if value is not None else None for value in values(key)]
     def amount(value):
-        return "—" if value is None else f"{value / 1e9:,.1f}"
+        return "N/A" if value is None else f"{value / 1e9:,.1f}"
     headers = ["Metric", *labels, f"CAGR ({len(dates)-1}Y)" if len(dates)>1 else "CAGR"]
     metrics = [("Revenue", "revenue"), ("Gross Profit", "gross_profit"),
                ("Operating Income", "operating_income"), ("Net Income", "net_income"),
@@ -42,7 +42,7 @@ def financials_html(snapshot):
     unit = f"{currency}, billions" if currency else "Billions"
     earnings = card("Revenue & Net Income", "growth",
                     chart(labels, [("Revenue", billions("revenue")),
-                                   ("Net Income", billions("net_income"))], unit, label_first=True))
+                                   ("Net Income", billions("net_income"))], unit))
     margins = card("Margins", "percent", chart(labels, [
         ("Gross Margin", values("gross_margin_pct")),
         ("Operating Margin", values("operating_margin_pct")),

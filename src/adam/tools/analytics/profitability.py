@@ -5,7 +5,7 @@ from datetime import date, timedelta
 from adam.tools.analytics.common import (
     aligned_value,
     build_response,
-    calculate_total_debt,
+    debt_at,
     get_annual_facts,
     percentage,
     period_ends,
@@ -25,7 +25,8 @@ _METRICS = (
     "long_term_debt_current",
     "long_term_debt_noncurrent",
     "cash_and_equivalents",
-    "debt_current"
+    "debt_current",
+    "debt_and_capital_lease_obligations",
 )
 
 
@@ -49,14 +50,7 @@ def _invested_capital(facts: dict, end: str | None) -> float | None:
     equity = value(facts, "stockholders_equity", end)
     cash = value(facts, "cash_and_equivalents", end)
 
-    total_debt = calculate_total_debt(
-        debt_current=value(facts, "debt_current", end),
-        short_term_borrowings=value(facts, "short_term_borrowings", end),
-        long_term_debt_current=value(facts, "long_term_debt_current", end),
-        long_term_debt_noncurrent=value(
-            facts, "long_term_debt_noncurrent", end
-        ),
-    )
+    total_debt = debt_at(facts, end)
 
     if equity is None or total_debt is None or cash is None:
         return None
@@ -170,11 +164,19 @@ def analyze_profitability(
             "unavailable_metrics": unavailable_metrics(ratios),
         })
 
-    return build_response(
-        data, limit, observations,
-        [
-            "ROIC uses an approximate definition of invested capital.",
-            "Missing financial observations are not treated as zero.",
-        ],
-        _METRICS,
-    )
+    warnings = [
+        "ROIC uses an approximate definition of invested capital.",
+        "Missing financial observations are not treated as zero.",
+    ]
+    reasons = {
+        "gross_margin_pct": "requires comparable consolidated gross profit and revenue",
+        "operating_margin_pct": "requires comparable consolidated operating income and revenue",
+        "net_margin_pct": "requires comparable net income and revenue",
+        "roe_pct": "requires net income and positive average equity",
+        "roic_pct": "requires operating income, a valid tax rate and positive average invested capital",
+    }
+    for metric, reason in reasons.items():
+        dates = [row["period_end"] for row in observations if row[metric] is None]
+        if dates:
+            warnings.append(f"{metric}: N/A for {', '.join(dates)}; {reason}.")
+    return build_response(data, limit, observations, warnings, _METRICS)

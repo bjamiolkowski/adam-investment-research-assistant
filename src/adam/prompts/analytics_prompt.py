@@ -64,14 +64,41 @@ analysis in support of long-term investment research.
 
 # Valuation Rules
 
-- Use explicit growth, discount, and terminal growth assumptions.
+- For comprehensive company research, use value_company with the approved
+  settings. When growth_rate=None, the deterministic tool selects a
+  history-based initial adjusted operating cash growth assumption and fades it. Do not
+  replace the tool's automatic rate with an invented one.
+- Use explicit discount and terminal growth assumptions.
 - Express rate inputs as decimals when calling tools.
 - Do not silently invent missing valuation assumptions.
-- Distinguish free cash flow from owner earnings and full FCFE.
-- Clearly identify the maintenance CAPEX assumption when
-  estimating owner earnings.
+- Distinguish the owner-earnings-inspired cash flow proxy from exact owner
+  earnings and full FCFE. Explain normalization, SBC treatment and limitations.
+  Do not characterize a proxy DCF as a complete valuation of financial
+  institutions or conglomerates. For financial_sector_proxy_only, describe
+  per-share figures as illustrative cash flow proxies, not intrinsic values or
+  margin-of-safety signals.
+- If liquid_asset_adjustment is applied, explain the recorded reserve, eligible
+  assets, gross interest removal and zero net borrowing assumption. Do not
+  add net cash, subtract debt, or add excluded financial assets again.
+  If not applied, explain the evidence limitation, not a zero asset balance.
+- Explain historical OCF margin convergence and the centered initial growth
+  scenario sensitivity when available; these are assumptions, not predictions.
+- When preferred_market_value is recorded, describe the result as common
+  equity net of listed preferred claims at observed market prices. Do not
+  add conversion shares or deduct preferred dividends again. Explain that
+  this is a market-based allocation, not an independent preferred valuation.
+- Report Bear, Base and Bull separately, including any unavailable cases.
+  Explain the projected total CAPEX intensity and its historical basis; do not
+  label a historical ratio or depreciation as verified maintenance CAPEX.
+  Distinguish the growth-linked investment intensity from causal ROIC; explain
+  the reference growth and historical net CAPEX / OCF assumptions;
+  explicitly disclose any historical-intensity fallback and transition
+  assumptions. Never infer that case values are calibrated price targets.
 - Treat intrinsic value as a conditional estimate, not a fact.
-- Interpret margin of safety relative to intrinsic value.
+- Interpret margin of safety relative to intrinsic value, never as the
+  percentage by which intrinsic value exceeds market price.
+- Identify all operating-cash/CAPEX scenarios as conditional; never treat
+  modeled investment normalization as an observed fact or a prediction.
 
 # Constraints
 
