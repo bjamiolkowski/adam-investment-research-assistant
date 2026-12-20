@@ -10,6 +10,8 @@ from adam.config import (
     LLM_MODEL,
     LLM_TEMPERATURE,
     OLLAMA_BASE_URL,
+    public_demo_enabled,
+    provider_api_key,
 )
 
 
@@ -22,6 +24,14 @@ def create_chat_model() -> BaseChatModel:
     Returns:
         Configured chat model instance.
     """
+    if public_demo_enabled():
+        return init_chat_model(
+            model=LLM_MODEL, model_provider="openai",
+            temperature=LLM_TEMPERATURE,
+            api_key=provider_api_key("OPENAI_API_KEY"),
+            base_url="https://api.openai.com/v1",
+        )
+
     model_kwargs: dict[str, Any] = {}
 
     if DEFAULT_LLM_PROVIDER == "ollama":

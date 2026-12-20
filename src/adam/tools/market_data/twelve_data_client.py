@@ -1,12 +1,12 @@
 """Client for retrieving market data from the Twelve Data REST API."""
 
-import os
-
 import httpx
 
 from adam.config import (
     TWELVE_DATA_BASE_URL,
     TWELVE_DATA_TIMEOUT,
+    provider_api_key,
+    public_demo_enabled,
 )
 
 
@@ -31,7 +31,7 @@ def request(endpoint: str, **params) -> dict:
         httpx.HTTPStatusError: If the HTTP status is unsuccessful.
         RuntimeError: If Twelve Data returns an API-level error.
     """
-    api_key = os.getenv("TWELVE_DATA_API_KEY")
+    api_key = provider_api_key("TWELVE_DATA_API_KEY")
 
     if not api_key:
         raise ValueError("TWELVE_DATA_API_KEY is not configured.")
@@ -63,6 +63,8 @@ def request(endpoint: str, **params) -> dict:
         raise ValueError("Unexpected Twelve Data response format.")
 
     if data.get("status") == "error":
+        if public_demo_enabled():
+            raise RuntimeError("Twelve Data API error.")
         raise RuntimeError(
             data.get("message", "Twelve Data API error.")
         )

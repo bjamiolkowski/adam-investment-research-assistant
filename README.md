@@ -16,32 +16,48 @@ Set `OPENAI_API_KEY`, `TWELVE_DATA_API_KEY` and an identifying
 `SEC_EDGAR_USER_AGENT` in your local `.env` (see `.env.example`).
 Keep credentials out of version control.
 
-## Deploy a private demo on Render
+## Deploy a public bring-your-own-key demo on Render
 
-The native Python web service can run the app without Docker. Connect the
-repository, select the free instance, and configure:
+Connect the repository to a native Python web service and select the free
+instance:
 
 - **Build Command:** `python -m pip install -e .`
 - **Start Command:** `python -m streamlit run streamlit_app.py --server.address=0.0.0.0 --server.port=$PORT --server.headless=true`
-- **Environment variables:** `OPENAI_API_KEY`, `TWELVE_DATA_API_KEY`,
-  `SEC_EDGAR_USER_AGENT`, `QDRANT_URL`, `QDRANT_API_KEY`,
-  and `ADAM_ACCESS_PASSWORD`. Set these in Render, not in Git.
-  Use an HTTPS Qdrant Cloud cluster endpoint and a key with read/write access.
-  Both Qdrant variables can be left empty for local development.
+- **Environment variables:** `SEC_EDGAR_USER_AGENT`, `QDRANT_URL` and
+  `QDRANT_API_KEY`. Use the HTTPS endpoint of a Qdrant Cloud cluster with
+  read/write access. Set `LANGSMITH_TRACING=false`.
+- **Remove** `OPENAI_API_KEY`, `TWELVE_DATA_API_KEY`, any OpenAI organization
+  or project variables, and `ADAM_ACCESS_PASSWORD` from the web service.
+  Do not commit credentials to Git. The public demo deliberately refuses to
+  start with operator-owned OpenAI or Twelve Data keys.
 
-Generate the private demo password locally with
-`python -c "import secrets; print(secrets.token_urlsafe(32))"`.
-Render requires this secret (at least 32 characters) before any research
-or history is accessible. Share it only privately with trusted testers.
-This is a single shared workspace, not multi-tenant authentication or
-a hard API-spending cap. Keep personal analyses and production keys out
-of the demo; use a separate API project with usage monitoring.
+On Render, the public mode is automatic. Each visitor enters their own
+OpenAI and Twelve Data keys in a masked form. Keys are used server-side
+for that session only, with no paid-provider environment fallback or
+LangSmith tracing. The form does not validate provider access or balances;
+provider charges and rate limits apply to the visitor's account. Use
+dedicated, revocable keys and only trust deployments you control.
 
-The free Render filesystem is temporary: SQLite history and settings may
-be lost on restart, redeploy or idle shutdown. Qdrant Cloud persists filing
-indexes separately, subject to its own retention and quota limits.
-The 512 MB instance must be tested with actual filings; the deployment
-does not guarantee enough memory for every research request.
+Public research history, preferences and paid-result caches are isolated
+per Streamlit session. Pending plans use a private temporary SQLite file;
+completed checkpoints are deleted. Disconnect clears session data;
+only the latest five reports are retained per session, so export reports
+you want to keep. Closing a session or restarting the service may lose
+results; temporary files are cleaned up when their session is released.
+Qdrant shares only indexed public SEC filings, not personal reports.
+
+The demo serializes active requests on the single free instance and limits
+the research question to 1,000 characters. Render and Qdrant still have
+hosting, bandwidth and storage quotas; this is not unlimited hosting or a
+guarantee that every filing fits within 512 MB. Keep both services on their
+free plans and monitor their usage. Render may charge additional bandwidth or
+build usage if a payment method is attached. For a strictly no-charge demo,
+verify the workspace has no payment method; Render then suspends or limits
+free services instead of billing for those overages.
+
+For local testing of public mode, set `ADAM_PUBLIC_DEMO=true` with Qdrant
+Cloud and SEC configured and no server-owned paid keys. Otherwise normal
+local operation, including persistent history and preferences, is unchanged.
 
 ## Research and settings
 
@@ -61,9 +77,9 @@ does not guarantee enough memory for every research request.
   Requests with explicit assumptions retain their own scope.
 - **Analyses** lists saved reports with search, sorting, open, Markdown
   export and permanent deletion. The research sidebar also supports history.
-- **Settings** saves DCF and display preferences in `data/ui_settings.json`.
+- **Settings** saves DCF and display preferences in `data/ui_settings.json` in local mode, or in memory for the public session.
   It shows configuration presence without displaying credentials.
-  Model and API credentials remain configured through environment variables
+  Local model and API credentials remain configured through environment variables
   or the local `.env`.
 - For upgrades, extract the archive over the existing project files or into
   a new folder. Preserve the existing `.env`, `data/`, `.git/` and
@@ -71,7 +87,7 @@ does not guarantee enough memory for every research request.
 
 ## Data and limitations
 
-- Research is saved in `data/memory.sqlite`; filing indexes are stored
+- Local research is saved in `data/memory.sqlite`; filing indexes are stored
   under `data/filings` by default, or in the configured Qdrant Cloud cluster.
   Keep your existing `data/` directory when upgrading.
 - Research results are historical snapshots. Run a new analysis to apply

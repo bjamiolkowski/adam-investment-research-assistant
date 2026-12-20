@@ -3,6 +3,7 @@
 import os
 import re
 from functools import lru_cache
+from adam.config import public_demo_enabled
 from threading import Lock
 from time import monotonic, sleep
 
@@ -123,7 +124,7 @@ def resolve_cik_from_ticker(ticker: str) -> str:
     raise ValueError(f"Ticker '{ticker}' not found in SEC EDGAR.")
 
 
-@lru_cache(maxsize=32)
+@lru_cache(maxsize=2 if public_demo_enabled() else 32)
 def _cached_company_facts(cik: str, time_bucket: int) -> dict:
     """Retrieve and cache XBRL company facts for a given CIK.
 

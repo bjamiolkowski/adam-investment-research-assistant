@@ -1,8 +1,9 @@
 """Shared sidebar and research history."""
 
 import streamlit as st
+from adam.config import public_demo_enabled
 
-from adam.ui.session import clear_history, delete_research, navigate, new_research, open_research
+from adam.ui.session import clear_history, delete_research, navigate, new_research, open_research, disconnect_public_session
 
 
 def render_sidebar() -> None:
@@ -59,4 +60,9 @@ def render_sidebar() -> None:
                     st.caption("This action cannot be undone.")
                     st.button("Confirm", key="clear-history", on_click=clear_history,
                               disabled=pending or not st.session_state.history)
+                if public_demo_enabled():
+                    st.caption("Session only · latest 5 analyses")
+                    st.button("Disconnect", icon=":material/logout:", width="stretch",
+                              on_click=disconnect_public_session, key="disconnect-byok",
+                              help="Remove your API keys, preferences and analyses from this session.")
                 st.caption("A.D.A.M. | Investment Research")

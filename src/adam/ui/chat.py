@@ -3,25 +3,24 @@
 from html import escape
 from urllib.parse import urlparse
 from datetime import datetime
-import os
 import math
 import logging
 
 import httpx
 import streamlit as st
 
-from adam.config import TWELVE_DATA_BASE_URL, TWELVE_DATA_TIMEOUT
-from adam.ui.session import company_quote, run_research
+from adam.config import TWELVE_DATA_BASE_URL, TWELVE_DATA_TIMEOUT, provider_api_key, public_demo_enabled
+from adam.ui.session import company_quote, run_research, session_cache
 from adam.tools.market_data.market_data_tools import get_market_quote
 
 
 logger = logging.getLogger(__name__)
 
 
-@st.cache_data(ttl=3600, show_spinner=False)
+@session_cache(ttl=3600, show_spinner=False)
 def _logo_url(symbol: str, exchange: str | None) -> str | None:
     """Retrieve a company logo URL from Twelve Data."""
-    key = os.getenv("TWELVE_DATA_API_KEY")
+    key = provider_api_key("TWELVE_DATA_API_KEY")
     if not key:
         return None
     params = {"symbol": symbol}
@@ -39,7 +38,7 @@ def _logo_url(symbol: str, exchange: str | None) -> str | None:
         if not isinstance(url, str):
             return None
         parsed = urlparse(url)
-        if parsed.scheme == "https" and parsed.hostname and not parsed.username:
+        if parsed.scheme == "https" and parsed.hostname and not parsed.username and key not in url:
             return url
     except (httpx.HTTPError, ValueError):
         return None
@@ -60,6 +59,7 @@ def render_research_input() -> None:
                     placeholder="Ask ADAM a research question...",
                     label_visibility="collapsed",
                     disabled=pending,
+                    max_chars=1000 if public_demo_enabled() else None,
                 )
 
             with submit_col:
@@ -88,7 +88,7 @@ def _number(value, pattern: str) -> str:
         return "N/A"
 
 
-@st.cache_data(ttl=300, show_spinner=False)
+@session_cache(ttl=300, show_spinner=False)
 def _market_quote(symbol: str, exchange: str | None = None) -> dict:
     """Retrieve and cache the latest available market quote."""
     try:

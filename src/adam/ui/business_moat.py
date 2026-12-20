@@ -11,6 +11,7 @@ from base64 import b64encode
 from datetime import date
 
 import streamlit as st
+from adam.ui.session import session_cache
 from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel, Field
 
@@ -72,7 +73,7 @@ class SegmentRevenue(BaseModel):
     segments: list[RevenueSegment] = Field(default_factory=list)
 
 
-@st.cache_data(show_spinner=False)
+@session_cache(show_spinner=False)
 def _extract_sections(source: str) -> dict:
     """Organize existing research without collecting new information."""
     model = create_chat_model().with_structured_output(BusinessMoatText)
@@ -272,7 +273,7 @@ def _segment_sources(result: dict) -> list[dict]:
     ]
 
 
-@st.cache_data(show_spinner=False)
+@session_cache(show_spinner=False)
 def _extract_segment_revenue(source: str) -> dict:
     """Extract reported segment revenue from recorded filing passages."""
     model = create_chat_model().with_structured_output(

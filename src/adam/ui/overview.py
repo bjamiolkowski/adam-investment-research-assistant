@@ -8,6 +8,7 @@ import math
 import logging
 
 import streamlit as st
+from adam.ui.session import session_cache
 from pydantic import BaseModel, Field
 from langchain_core.messages import SystemMessage, HumanMessage
 from adam.llm import create_chat_model
@@ -77,7 +78,7 @@ class OverviewText(BaseModel):
     key_risks: list[str] = Field(default_factory=list)
 
 
-@st.cache_data(show_spinner=False)
+@session_cache(show_spinner=False)
 def _extract_overview(answer: str) -> dict:
     """Extract the overview once per distinct stored answer."""
     model = create_chat_model().with_structured_output(OverviewText)

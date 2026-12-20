@@ -364,20 +364,71 @@ def test_donut_full_ring_when_only_one_component_is_positive():
     assert "No reconciled" in donut([("Forecast", -1), ("Terminal", 100)], "PV", "99")
 
 
-def test_render_private_demo_access(monkeypatch):
+def test_render_public_byok(monkeypatch, tmp_path):
+    """Two visitors cannot see each other's credentials, cache or reports."""
+    from contextlib import contextmanager
     from pathlib import Path
+    from types import SimpleNamespace
     from unittest.mock import Mock
 
     import streamlit as st
     from streamlit.testing.v1 import AppTest
-    from adam.ui import session
+    from adam import config
+    from adam.ui import session, chat, pages
 
-    def stop_after_initialize():
-        st.write("Authorized demo")
-        st.stop()
+    monkeypatch.setenv("RENDER", "true")
+    monkeypatch.setenv("SEC_EDGAR_USER_AGENT", "ADAM test contact@example.com")
+    for name in ("ADAM_PUBLIC_DEMO", "ADAM_ACCESS_PASSWORD", "OPENAI_API_KEY",
+                 "TWELVE_DATA_API_KEY", "OPENAI_ORG_ID", "OPENAI_PROJECT_ID",
+                 "OPENAI_ORGANIZATION", "LANGSMITH_TRACING", "LANGCHAIN_TRACING_V2"):
+        monkeypatch.delenv(name, raising=False)
 
-    initialize = Mock(side_effect=stop_after_initialize)
-    monkeypatch.setattr(session, "initialize_session", initialize)
+    monkeypatch.setattr(config, "QDRANT_URL", "https://example.invalid")
+    monkeypatch.setattr(config, "QDRANT_API_KEY", "test-qdrant-key")
+    monkeypatch.setattr(config, "DEFAULT_LLM_PROVIDER", "openai")
+
+    # Any accidental use of the former shared storage must fail the test.
+    monkeypatch.setattr(session, "load_completed_research",
+                        Mock(side_effect=AssertionError("shared history")))
+    monkeypatch.setattr(session, "load_preferences",
+                        Mock(side_effect=AssertionError("shared preferences")))
+    monkeypatch.setattr(pages, "save_preferences",
+                        Mock(side_effect=AssertionError("shared settings")))
+
+    paths = []
+    deleted = []
+    seen = []
+
+    @session.session_cache(ttl=60)
+    def cached_quote(symbol):
+        return config.provider_api_key("TWELVE_DATA_API_KEY")
+
+
+    @contextmanager
+    def memory(path):
+        paths.append(path)
+        # Stand-in for the checkpointer; distinct real temporary paths are required.
+        yield SimpleNamespace(delete_thread=lambda thread_id: deleted.append((path, thread_id)))
+
+    monkeypatch.setattr(session, "open_memory", memory)
+    monkeypatch.setattr(session, "create_chat_model",
+                        lambda: config.provider_api_key("OPENAI_API_KEY"))
+
+    class Flow:
+        def __init__(self, key):
+            self.key = key
+
+        def invoke(self, payload, config=None):
+            from adam.config import provider_api_key
+            assert self.key == provider_api_key("OPENAI_API_KEY")
+            assert config["max_concurrency"] == 1
+            assert cached_quote("TEST") == provider_api_key("TWELVE_DATA_API_KEY")
+            seen.append((self.key, provider_api_key("TWELVE_DATA_API_KEY")))
+            if isinstance(payload, dict):
+                return {"__interrupt__": [SimpleNamespace(value={"plan": {"tasks": []}})]}
+            return {"messages": []}
+
+    monkeypatch.setattr(session, "create_research_workflow", lambda key, **kw: Flow(key))
     app = Path(__file__).resolve().parents[2] / "streamlit_app.py"
 
     def start():
@@ -385,47 +436,68 @@ def test_render_private_demo_access(monkeypatch):
         assert not view.exception
         return view
 
-    # Render must never fall back to unrestricted access if no secret was set.
-    monkeypatch.setenv("RENDER", "true")
-    monkeypatch.delenv("ADAM_ACCESS_PASSWORD", raising=False)
-    blocked = start()
-    assert any("not configured" in error.value for error in blocked.error)
-    initialize.assert_not_called()
-
-    monkeypatch.setenv("ADAM_ACCESS_PASSWORD", "too-short")
+    # An operator-funded deployment is blocked, even before a visitor can connect.
+    monkeypatch.setenv("OPENAI_API_KEY", "owner-secret")
     assert any("not configured" in error.value for error in start().error)
-    initialize.assert_not_called()
+    monkeypatch.delenv("OPENAI_API_KEY")
 
-    password = "test-demo-password-with-32-characters-only"
-    monkeypatch.setenv("ADAM_ACCESS_PASSWORD", password)
-    view = start()
-    assert view.text_input[0].label == "Access password"
-    initialize.assert_not_called()
-    view.text_input[0].set_value("wrong")
-    view.button[0].click().run()
-    assert not view.exception
-    assert any("Invalid access password" in error.value for error in view.error)
-    initialize.assert_not_called()
+    def connect(view, openai_key, twelve_key):
+        assert view.text_input[0].label == "OpenAI API key"
+        assert view.text_input[1].label == "Twelve Data API key"
+        view.text_input[0].set_value(openai_key)
+        view.text_input[1].set_value(twelve_key)
+        view.button[0].click().run()
+        assert not view.exception
+        assert not view.error
+        assert view.session_state.history == {}
 
-    view.text_input[0].set_value(password)
-    view.button[0].click().run()
-    assert not view.exception
-    assert any(markdown.value == "Authorized demo" for markdown in view.markdown)
-    initialize.assert_called_once()
+    first = start()
+    first.button[0].click().run()
+    assert any("Enter both API keys" in error.value for error in first.error)
+    connect(first, "sk-test-one", "twelve-one")
+    second = start()
+    connect(second, "sk-test-two", "twelve-two")
 
-    # Each new session must authenticate independently, even on a shared server.
-    assert start().text_input[0].label == "Access password"
-    initialize.assert_called_once()
+    def research(view, question):
+        view.text_input[0].set_value(question)
+        next(btn for btn in view.button if btn.label == "Research" and btn.key != "nav-research").click().run()
+        assert not view.exception
+        assert view.session_state.pending_research
+        next(btn for btn in view.button if btn.label == "Approve & Run").click().run()
+        assert not view.exception
+        assert not view.session_state.pending_research
 
-    # Rotating the credential invalidates the authorized session.
-    monkeypatch.setenv("ADAM_ACCESS_PASSWORD", password + "-rotated")
-    view.run()
-    assert not view.exception
-    assert view.text_input[0].label == "Access password"
-    initialize.assert_called_once()
+    first.button(key="nav-settings").click().run()
+    assert not first.exception
+    next(toggle for toggle in first.toggle if toggle.label == "Research background pattern").set_value(False)
+    next(btn for btn in first.button if btn.label == "Save display settings").click().run()
+    assert not first.exception
+    assert not first.session_state.preferences.background_pattern
+    assert second.session_state.preferences.background_pattern
+    first.button(key="nav-research").click().run()
+    research(first, "first private question")
+    assert len(first.session_state.history) == 1
+    assert second.session_state.history == {}
+    research(second, "second private question")
+    assert len(second.session_state.history) == 1
+    assert next(iter(first.session_state.history.values()))["query"] == "first private question"
+    assert next(iter(second.session_state.history.values()))["query"] == "second private question"
+    assert paths[0] == paths[1] and paths[2] == paths[3] and paths[0] != paths[2]
+    assert len(deleted) == 2
+    assert seen == [("sk-test-one", "twelve-one")] * 2 + [("sk-test-two", "twelve-two")] * 2
+    first_path = paths[0].parent
+    assert first_path.exists()
 
-    # Local operation with neither setting retains its original behavior.
+    first.button(key="disconnect-byok").click().run()
+    assert not first.exception
+    assert first.text_input[0].label == "OpenAI API key"
+    assert "_provider_credentials" not in first.session_state
+    assert "history" not in first.session_state
+    assert not first_path.exists()
+    assert len(second.session_state.history) == 1
+
+    # Local mode remains available without the public form.
     monkeypatch.delenv("RENDER")
-    monkeypatch.delenv("ADAM_ACCESS_PASSWORD")
-    assert any(markdown.value == "Authorized demo" for markdown in start().markdown)
-    assert initialize.call_count == 2
+    monkeypatch.setattr(session, "load_completed_research", lambda: [])
+    monkeypatch.setattr(session, "load_preferences", session.Preferences)
+    assert start().text_input[0].label == "Research question"

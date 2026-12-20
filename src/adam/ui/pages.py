@@ -5,7 +5,7 @@ from html import escape
 
 import streamlit as st
 
-from adam.config import DEFAULT_LLM_PROVIDER, LLM_MODEL, DEFAULT_EMBEDDING_MODEL
+from adam.config import DEFAULT_LLM_PROVIDER, LLM_MODEL, DEFAULT_EMBEDDING_MODEL, public_demo_enabled, provider_api_key
 from adam.ui.preferences import Preferences, ValuationDefaults, save_preferences
 from adam.ui.session import company_quote, delete_research, new_research, open_research
 
@@ -60,7 +60,8 @@ def render_analyses() -> None:
 
 def _save(settings: Preferences) -> None:
     try:
-        save_preferences(settings)
+        if not public_demo_enabled():
+            save_preferences(settings)
     except OSError:
         st.error("Could not save preferences to local storage.")
     else:
@@ -71,7 +72,7 @@ def _save(settings: Preferences) -> None:
 def render_settings() -> None:
     """Configure future valuation scenarios and display preferences."""
     st.header("Settings")
-    st.caption("Preferences are stored locally. Saved research results are not changed.")
+    st.caption("Preferences apply to this session only." if public_demo_enabled() else "Preferences are stored locally. Saved research results are not changed.")
     settings = st.session_state.preferences
     left, right = st.columns(2, gap="medium")
     with left:
@@ -116,7 +117,9 @@ def render_settings() -> None:
             st.caption(f"Embeddings: {DEFAULT_EMBEDDING_MODEL}")
             for label, key in (("OpenAI", "OPENAI_API_KEY"), ("Twelve Data", "TWELVE_DATA_API_KEY"),
                                ("SEC EDGAR", "SEC_EDGAR_USER_AGENT")):
-                state = "Configured" if os.getenv(key, "").strip() else "Not configured"
+                value = provider_api_key(key) if key != "SEC_EDGAR_USER_AGENT" else os.getenv(key)
+                state = "Configured" if (value or "").strip() else "Not configured"
                 st.write(f"**{label}** · {state}")
-            st.caption("Configuration presence only; credentials are not displayed or tested. "
+            st.caption("Disconnect to replace your session API keys." if public_demo_enabled() else
+                       "Configuration presence only; credentials are not displayed or tested. "
                        "Edit the local .env file and restart ADAM to change connections.")

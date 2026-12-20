@@ -9,6 +9,7 @@ from collections import defaultdict
 from datetime import date
 from decimal import Decimal
 from functools import lru_cache
+from adam.config import public_demo_enabled
 import re
 
 import httpx
@@ -155,7 +156,7 @@ def recover_balance_inputs(tables, end, assets, liabilities):
     }
 
 
-@lru_cache(maxsize=24)
+@lru_cache(maxsize=4 if public_demo_enabled() else 24)
 def _annual_tables(cik, accession, document):
     url, html = download_filing(cik, accession, document)
     return url, _tables(html, cik)

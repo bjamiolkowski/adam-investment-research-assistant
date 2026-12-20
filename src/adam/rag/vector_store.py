@@ -14,6 +14,7 @@ from adam.config import (
     FILING_INDEX_DIR,
     QDRANT_URL,
     QDRANT_API_KEY,
+    public_demo_enabled,
     RAG_CHILD_CHUNK_OVERLAP,
     RAG_CHILD_CHUNK_SIZE,
     RAG_EMBEDDING_DIMENSION,
@@ -51,6 +52,8 @@ def _collection_name() -> str:
 def _create_client() -> QdrantClient:
     """Use local storage by default, or an explicitly configured cloud cluster."""
     if not QDRANT_URL and not QDRANT_API_KEY:
+        if public_demo_enabled():
+            raise ValueError("Public demo requires Qdrant Cloud storage.")
         return QdrantClient(path=str(FILING_INDEX_DIR / "qdrant"))
 
     if not QDRANT_URL or not QDRANT_API_KEY:

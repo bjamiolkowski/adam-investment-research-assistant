@@ -174,6 +174,7 @@ def risks_html(findings):
 
 def render_risks(result):
     import streamlit as st
+    from adam.ui.session import session_cache
 
     messages = result.get("messages", [])
     final = getattr(messages[-1], "content", "") if messages else ""
@@ -198,7 +199,7 @@ def render_risks(result):
             f"- {item}" for item in overview_risks if isinstance(item, str)))
     if "risk_findings_v2" not in result:
         try:
-            result["risk_findings_v2"] = st.cache_data(show_spinner=False)(_extract_risks)(risk_parts) if risk_parts else {}
+            result["risk_findings_v2"] = session_cache(show_spinner=False)(_extract_risks)(risk_parts) if risk_parts else {}
         except Exception as error:
             logger.warning("Risk extraction failed (%s).", type(error).__name__)
             st.caption("Detailed risk classification was unavailable. The original report remains available.")

@@ -8,6 +8,12 @@ import os
 
 import streamlit as st
 
+from adam.config import (
+    DEFAULT_LLM_PROVIDER, QDRANT_URL, QDRANT_API_KEY,
+    ProviderCredentials, public_demo_enabled, use_provider_credentials,
+)
+from adam.ui.session import public_request_slot
+
 from adam.ui.chat import render_company_header, render_research_input
 from adam.ui.overview import render_overview
 from adam.ui.session import initialize_session, resume_research, successful_records, company_quote
@@ -53,11 +59,9 @@ def render_background(show_pattern: bool) -> None:
 
 
 def authorize_access() -> bool:
-    """Require a private demo password on Render before accessing research."""
+    """Preserve optional password protection in local mode."""
     password = os.getenv("ADAM_ACCESS_PASSWORD", "")
-    on_render = os.getenv("RENDER", "").lower() == "true"
-
-    if not on_render and not password:
+    if not password:
         return True
 
     if not 32 <= len(password) <= 256 or password != password.strip():
@@ -88,6 +92,47 @@ def authorize_access() -> bool:
     return False
 
 
+def authorize_public() -> ProviderCredentials | None:
+    """Collect session-owned API keys; never accept operator-funded defaults."""
+    # Do not activate a public service until the operator removes paid keys.
+    unsafe_variables = (
+        "OPENAI_API_KEY", "TWELVE_DATA_API_KEY", "OPENAI_ORG_ID",
+        "OPENAI_PROJECT_ID", "OPENAI_ORGANIZATION", "LANGSMITH_GATEWAY_URL",
+    )
+    if (any(os.getenv(name, "").strip() for name in unsafe_variables)
+            or not QDRANT_URL or not QDRANT_API_KEY
+            or not os.getenv("SEC_EDGAR_USER_AGENT", "").strip()
+            or DEFAULT_LLM_PROVIDER != "openai"
+            or any(os.getenv(name, "").lower() == "true"
+                   for name in ("LANGSMITH_TRACING", "LANGCHAIN_TRACING_V2"))):
+        st.error("Public demo is not configured. Contact the administrator.")
+        return None
+
+    credentials = st.session_state.get("_provider_credentials")
+    if isinstance(credentials, ProviderCredentials):
+        return credentials
+
+    st.title("A.D.A.M.")
+    st.caption("Agentic Data Analytics for Markets")
+    st.subheader("Connect your API keys")
+    st.write("Use your own OpenAI and Twelve Data accounts. Research uses your provider quotas and may incur charges on your accounts.")
+    st.caption("Your keys are sent to this server and used for provider requests during this session. "
+               "They are not saved to ADAM's research database. Use dedicated keys and revoke them after testing if needed.")
+    with st.form("public-byok", clear_on_submit=True):
+        openai = st.text_input("OpenAI API key", type="password", max_chars=512)
+        twelve = st.text_input("Twelve Data API key", type="password", max_chars=512)
+        st.markdown("[Get an OpenAI key](https://platform.openai.com/api-keys) · [Get a Twelve Data key](https://twelvedata.com/account/api-keys)")
+        submitted = st.form_submit_button("Connect", type="primary")
+    if submitted:
+        try:
+            st.session_state["_provider_credentials"] = ProviderCredentials(openai.strip(), twelve.strip())
+        except ValueError:
+            st.error("Enter both API keys without spaces.")
+        else:
+            st.rerun()
+    return None
+
+
 def main() -> None:
     """Start the research interface."""
     st.set_page_config(
@@ -96,9 +141,24 @@ def main() -> None:
         initial_sidebar_state="expanded",
     )
     st.html(ROOT_DIR / "assets" / "styles.css")
-    if not authorize_access():
-        return
+    if public_demo_enabled():
+        from langsmith import tracing_context
 
+        credentials = authorize_public()
+        if credentials is None:
+            return
+        with public_request_slot() as acquired:
+            if not acquired:
+                st.info("ADAM is processing another request. Try again shortly.")
+                st.button("Retry")
+                return
+            with tracing_context(enabled=False), use_provider_credentials(credentials):
+                render_workspace()
+    elif authorize_access():
+        render_workspace()
+
+
+def render_workspace() -> None:
     initialize_session()
     render_sidebar()
 
