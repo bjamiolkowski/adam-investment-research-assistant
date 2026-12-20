@@ -211,9 +211,18 @@ def render_workspace() -> None:
         render_settings()
         return
 
-    render_research_input()
-
     pending = st.session_state.pending_research
+    entry = st.session_state.history.get(st.session_state.active_research)
+    if not pending and not entry:
+        with st.container(key="research-start", gap="medium"):
+            st.html(
+                '<div class="adam-research-heading"><h1>New Research</h1>'
+                '<p>Enter a company ticker or research question.</p></div>'
+            )
+            render_research_input(centered=True)
+        return
+
+    render_research_input()
     if pending:
         st.subheader("Research Plan")
         st.write(pending["query"])
@@ -237,12 +246,6 @@ def render_workspace() -> None:
                 st.error(f"Research could not complete ({type(error).__name__}).")
             else:
                 st.rerun()
-        return
-
-    entry = st.session_state.history.get(st.session_state.active_research)
-    if not entry:
-        st.header("New Research")
-        st.write("Enter a company ticker or research question.")
         return
 
     result = entry["result"]

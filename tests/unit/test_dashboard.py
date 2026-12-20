@@ -450,6 +450,7 @@ def test_render_public_byok(monkeypatch, tmp_path):
         assert not view.exception
         assert not view.error
         assert view.session_state.history == {}
+        assert not any(button.key == "clear-history" for button in view.button)
 
     first = start()
     first.button[0].click().run()
@@ -495,6 +496,15 @@ def test_render_public_byok(monkeypatch, tmp_path):
     assert "history" not in first.session_state
     assert not first_path.exists()
     assert len(second.session_state.history) == 1
+
+    second.button(key="new-research").click().run()
+    assert not second.exception
+    assert second.text_input[0].label == "Research question"
+    assert len(second.session_state.history) == 1
+    second.button(key="clear-history").click().run()
+    assert not second.exception
+    assert second.session_state.history == {}
+    assert not any(button.key == "clear-history" for button in second.button)
 
     # Local mode remains available without the public form.
     monkeypatch.delenv("RENDER")

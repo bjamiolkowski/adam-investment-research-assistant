@@ -29,7 +29,22 @@ def render_sidebar() -> None:
                               width="stretch", on_click=navigate, args=(target,),
                               disabled=pending and target != "research")
             st.divider()
-            st.caption("ANALYSIS HISTORY")
+            with st.container(key="analysis-heading", gap=None):
+                if st.session_state.history:
+                    heading, actions = st.columns([3, 1], gap=None, vertical_alignment="center")
+                    with heading:
+                        st.caption("ANALYSIS HISTORY")
+                    with actions:
+                        with st.container(key="clear-history-control", gap=None):
+                            with st.popover("Clear", width="stretch", disabled=pending):
+                                st.write("Delete all saved analyses?")
+                                st.caption("This action cannot be undone.")
+                                st.button("Confirm", key="clear-history", on_click=clear_history,
+                                          disabled=pending)
+                else:
+                    st.caption("ANALYSIS HISTORY")
+                if public_demo_enabled():
+                    st.caption("Session only · latest 5 analyses")
             for ticker, entry in reversed(list(st.session_state.history.items())):
                 title, date = entry["title"], entry["date"]
                 selected = ticker == st.session_state.active_research and page == "research"
@@ -55,13 +70,7 @@ def render_sidebar() -> None:
                 st.caption("No saved analyses.")
             with st.container(key="sidebar-footer", gap=None):
                 st.divider()
-                with st.popover("Clear History", icon=":material/delete:", width="stretch"):
-                    st.write("Delete all saved analyses?")
-                    st.caption("This action cannot be undone.")
-                    st.button("Confirm", key="clear-history", on_click=clear_history,
-                              disabled=pending or not st.session_state.history)
                 if public_demo_enabled():
-                    st.caption("Session only · latest 5 analyses")
                     st.button("Disconnect", icon=":material/logout:", width="stretch",
                               on_click=disconnect_public_session, key="disconnect-byok",
                               help="Remove your API keys, preferences and analyses from this session.")

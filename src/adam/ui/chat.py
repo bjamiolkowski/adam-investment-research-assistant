@@ -45,18 +45,18 @@ def _logo_url(symbol: str, exchange: str | None) -> str | None:
     return None
 
 
-def render_research_input() -> None:
-    """Render the research form at the top of the main panel."""
+def render_research_input(*, centered: bool = False) -> None:
+    """Render the research form in the workspace or start screen."""
     pending = bool(st.session_state.pending_research)
 
     with st.container(key="research-input"):
         with st.form("research-question-form", border=False):
-            question_col, submit_col = st.columns([6, 1], gap="small")
+            question_col, submit_col = st.columns([4.5, 1] if centered else [6, 1], gap="small")
 
             with question_col:
                 query = st.text_input(
                     "Research question",
-                    placeholder="Ask ADAM a research question...",
+                    placeholder="Ask A.D.A.M. a research question...",
                     label_visibility="collapsed",
                     disabled=pending,
                     max_chars=1000 if public_demo_enabled() else None,

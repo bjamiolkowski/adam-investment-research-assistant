@@ -75,11 +75,6 @@
 }
 .st-key-new-research button:hover { background: #bacbdb; color: #080e16; }
 .st-key-active-history [data-testid="stCaptionContainer"] { padding-left: .35rem; }
-.st-key-sidebar-footer [data-testid="stPopoverButton"] {
-    background: transparent;
-    border-color: transparent;
-    justify-content: flex-start;
-}
 @media (min-width: 1200px) {
     [data-testid="stSidebarHeader"] {
         position: absolute; top: 0; right: 0; z-index: 2; min-height: 0; padding: .15rem;
@@ -958,4 +953,87 @@
     }
     .st-key-public-login .adam-brand h1 { font-size: 2.75rem; }
     .st-key-public-login [data-testid="stForm"] { padding: 1.4rem 1.2rem; }
+}
+
+
+/* Shared sidebar spacing and compact history actions. */
+.st-key-sidebar-shell .adam-brand {
+    padding-top: 1.1rem;
+}
+.st-key-sidebar-shell .st-key-new-research {
+    margin-bottom: .65rem;
+}
+.st-key-analysis-heading [data-testid="stCaptionContainer"] p {
+    font-size: .75rem;
+}
+.st-key-clear-history-control [data-testid="stPopoverButton"] {
+    background: transparent;
+    border: 0;
+    color: var(--adam-muted);
+    justify-content: flex-end;
+    padding: 0 .1rem;
+    min-height: 1.6rem;
+}
+.st-key-clear-history-control [data-testid="stPopoverButton"] p {
+    font-size: .78rem;
+}
+.st-key-clear-history-control [data-testid="stPopoverButton"] [data-testid="stIconMaterial"],
+.st-key-clear-history-control [data-testid="stPopoverButton"] svg {
+    display: none;
+}
+.st-key-clear-history-control [data-testid="stPopoverButton"]:not(:disabled):hover {
+    color: var(--adam-accent);
+    background: transparent;
+    text-decoration: underline;
+}
+
+/* Center the empty research workspace without altering reports or plans. */
+[data-testid="stAppViewContainer"]:has(.st-key-research-start) [data-testid="stHeader"] {
+    background: transparent;
+}
+[data-testid="stMainBlockContainer"]:has(.st-key-research-start) {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    min-height: 100dvh;
+    box-sizing: border-box;
+    padding: 4.5rem 1.25rem 10rem;
+    zoom: 1;
+}
+[data-testid="stMainBlockContainer"]:has(.st-key-research-start) > [data-testid="stVerticalBlock"] {
+    align-items: center;
+    justify-content: center;
+    justify-content: safe center;
+}
+.st-key-research-start {
+    max-width: 880px;
+    margin-inline: auto;
+}
+.st-key-research-start .adam-research-heading {
+    text-align: center;
+}
+.st-key-research-start .adam-research-heading h1 {
+    margin: 0;
+    padding: 0;
+    color: var(--adam-ink);
+    font-size: 2.25rem;
+    font-weight: 650;
+    line-height: 1.2;
+}
+.st-key-research-start .adam-research-heading p {
+    margin: .55rem 0 0;
+    color: #c2cdd8;
+    font-size: 1.05rem;
+    line-height: 1.5;
+}
+.st-key-research-start .st-key-research-input [data-baseweb="input"],
+.st-key-research-start .st-key-research-input [data-testid="stFormSubmitButton"] button {
+    min-height: 50px;
+}
+@media (max-width: 700px) {
+    [data-testid="stMainBlockContainer"]:has(.st-key-research-start) {
+        padding: 4.5rem 1rem 2rem;
+    }
+    .st-key-research-start .adam-research-heading h1 { font-size: 1.9rem; }
 }
