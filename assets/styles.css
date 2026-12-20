@@ -838,6 +838,9 @@
 .adam-card .adam-na, .adam-cagr .adam-na { color: var(--adam-muted); font-weight: 400; }
 
 /* Public API-key connection screen; scoped to the unauthenticated view. */
+[data-testid="stAppViewContainer"]:has(.st-key-public-login) [data-testid="stHeader"] {
+    background: transparent;
+}
 [data-testid="stMainBlockContainer"]:has(.st-key-public-login) {
     display: flex;
     flex-direction: column;
@@ -845,11 +848,13 @@
     align-items: center;
     min-height: 100dvh;
     box-sizing: border-box;
-    padding: 3rem 1rem;
+    padding: 4.5rem 1rem;
     zoom: 1;
 }
 [data-testid="stMainBlockContainer"]:has(.st-key-public-login) > [data-testid="stVerticalBlock"] {
     align-items: center;
+    justify-content: center;
+    justify-content: safe center;
 }
 .st-key-public-login {
     max-width: 540px;
@@ -949,7 +954,7 @@
 }
 @media (max-width: 560px) {
     [data-testid="stMainBlockContainer"]:has(.st-key-public-login) {
-        padding: 3.75rem .85rem 1.5rem;
+        padding: 4.5rem .85rem 2.5rem;
     }
     .st-key-public-login .adam-brand h1 { font-size: 2.75rem; }
     .st-key-public-login [data-testid="stForm"] { padding: 1.4rem 1.2rem; }
