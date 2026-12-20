@@ -30,6 +30,8 @@ SEC_EDGAR_ARCHIVES_URL = "https://www.sec.gov/Archives/edgar/data"
 SEC_EDGAR_TIMEOUT = 30.0
 
 # RAG configuration
+QDRANT_URL = os.getenv("QDRANT_URL", "").strip()
+QDRANT_API_KEY = os.getenv("QDRANT_API_KEY", "").strip()
 DEFAULT_EMBEDDING_MODEL = "text-embedding-3-small"
 FILING_INDEX_DIR = ROOT_DIR / "data" / "filings"
 

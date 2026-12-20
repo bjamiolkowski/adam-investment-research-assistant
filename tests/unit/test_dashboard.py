@@ -362,3 +362,70 @@ def test_donut_full_ring_when_only_one_component_is_positive():
     assert "stroke-dasharray" not in ring.attrib
     assert "100.0%" in html
     assert "No reconciled" in donut([("Forecast", -1), ("Terminal", 100)], "PV", "99")
+
+
+def test_render_private_demo_access(monkeypatch):
+    from pathlib import Path
+    from unittest.mock import Mock
+
+    import streamlit as st
+    from streamlit.testing.v1 import AppTest
+    from adam.ui import session
+
+    def stop_after_initialize():
+        st.write("Authorized demo")
+        st.stop()
+
+    initialize = Mock(side_effect=stop_after_initialize)
+    monkeypatch.setattr(session, "initialize_session", initialize)
+    app = Path(__file__).resolve().parents[2] / "streamlit_app.py"
+
+    def start():
+        view = AppTest.from_file(str(app), default_timeout=30).run()
+        assert not view.exception
+        return view
+
+    # Render must never fall back to unrestricted access if no secret was set.
+    monkeypatch.setenv("RENDER", "true")
+    monkeypatch.delenv("ADAM_ACCESS_PASSWORD", raising=False)
+    blocked = start()
+    assert any("not configured" in error.value for error in blocked.error)
+    initialize.assert_not_called()
+
+    monkeypatch.setenv("ADAM_ACCESS_PASSWORD", "too-short")
+    assert any("not configured" in error.value for error in start().error)
+    initialize.assert_not_called()
+
+    password = "test-demo-password-with-32-characters-only"
+    monkeypatch.setenv("ADAM_ACCESS_PASSWORD", password)
+    view = start()
+    assert view.text_input[0].label == "Access password"
+    initialize.assert_not_called()
+    view.text_input[0].set_value("wrong")
+    view.button[0].click().run()
+    assert not view.exception
+    assert any("Invalid access password" in error.value for error in view.error)
+    initialize.assert_not_called()
+
+    view.text_input[0].set_value(password)
+    view.button[0].click().run()
+    assert not view.exception
+    assert any(markdown.value == "Authorized demo" for markdown in view.markdown)
+    initialize.assert_called_once()
+
+    # Each new session must authenticate independently, even on a shared server.
+    assert start().text_input[0].label == "Access password"
+    initialize.assert_called_once()
+
+    # Rotating the credential invalidates the authorized session.
+    monkeypatch.setenv("ADAM_ACCESS_PASSWORD", password + "-rotated")
+    view.run()
+    assert not view.exception
+    assert view.text_input[0].label == "Access password"
+    initialize.assert_called_once()
+
+    # Local operation with neither setting retains its original behavior.
+    monkeypatch.delenv("RENDER")
+    monkeypatch.delenv("ADAM_ACCESS_PASSWORD")
+    assert any(markdown.value == "Authorized demo" for markdown in start().markdown)
+    assert initialize.call_count == 2

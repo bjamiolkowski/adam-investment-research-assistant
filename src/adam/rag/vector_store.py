@@ -5,12 +5,15 @@ from contextlib import contextmanager
 from dataclasses import asdict
 from hashlib import sha256
 from threading import Lock
+from urllib.parse import urlsplit
 
 from qdrant_client import QdrantClient, models
 
 from adam.config import (
     DEFAULT_EMBEDDING_MODEL,
     FILING_INDEX_DIR,
+    QDRANT_URL,
+    QDRANT_API_KEY,
     RAG_CHILD_CHUNK_OVERLAP,
     RAG_CHILD_CHUNK_SIZE,
     RAG_EMBEDDING_DIMENSION,
@@ -23,6 +26,7 @@ from adam.rag.document_loader import FilingMetadata
 
 
 _STORE_LOCK = Lock()
+_UPSERT_BATCH_SIZE = 64
 
 
 def _collection_name() -> str:
@@ -44,20 +48,59 @@ def _collection_name() -> str:
     return f"sec_filings_{fingerprint}"
 
 
+def _create_client() -> QdrantClient:
+    """Use local storage by default, or an explicitly configured cloud cluster."""
+    if not QDRANT_URL and not QDRANT_API_KEY:
+        return QdrantClient(path=str(FILING_INDEX_DIR / "qdrant"))
+
+    if not QDRANT_URL or not QDRANT_API_KEY:
+        raise ValueError("Both QDRANT_URL and QDRANT_API_KEY are required for cloud storage.")
+
+    try:
+        endpoint = urlsplit(QDRANT_URL)
+        port = endpoint.port
+        valid = (
+            endpoint.scheme == "https"
+            and endpoint.hostname
+            and (port is None or port > 0)
+            and endpoint.username is None
+            and endpoint.password is None
+            and endpoint.path in ("", "/")
+            and not endpoint.query
+            and not endpoint.fragment
+        )
+    except ValueError:
+        valid = False
+    if not valid:
+        raise ValueError("QDRANT_URL must be an HTTPS cluster endpoint without credentials.")
+
+    return QdrantClient(url=QDRANT_URL, api_key=QDRANT_API_KEY, timeout=30)
+
+
+def _ensure_cloud_filter_indexes(client: QdrantClient, collection: str) -> None:
+    """Cloud strict mode requires indexed fields for filtered reads and writes."""
+    schema = client.get_collection(collection).payload_schema or {}
+    for field in ("cik", "accession_number"):
+        if field not in schema:
+            client.create_payload_index(
+                collection_name=collection,
+                field_name=field,
+                field_schema=models.PayloadSchemaType.KEYWORD,
+                wait=True,
+            )
+        elif schema[field].data_type != models.PayloadSchemaType.KEYWORD:
+            raise ValueError("Qdrant collection has an incompatible filing filter index.")
+
+
 @contextmanager
 def open_vector_store() -> Iterator[QdrantClient]:
-    """Open the persistent local vector store.
+    """Open the local or cloud vector store and release it after use.
 
-    Serializes local database access within the application
-    process and releases database resources when finished.
-
-    Yields:
-        Qdrant client with the required collection initialized.
+    Serialize accesses in this process to protect local storage and
+    avoid overlapping index updates in the single-instance demo.
     """
     with _STORE_LOCK:
-        client = QdrantClient(
-            path=str(FILING_INDEX_DIR / "qdrant"),
-        )
+        client = _create_client()
 
         try:
             collection = _collection_name()
@@ -70,6 +113,9 @@ def open_vector_store() -> Iterator[QdrantClient]:
                         distance=models.Distance.COSINE,
                     ),
                 )
+
+            if QDRANT_URL:
+                _ensure_cloud_filter_indexes(client, collection)
 
             yield client
 
@@ -222,11 +268,15 @@ def store_filing(
         wait=True,
     )
 
-    client.upsert(
-        collection_name=collection,
-        points=points,
-        wait=True,
-    )
+    # Bound request sizes for remote Qdrant (one filing can have many chunks).
+    # If a batch fails, the existing completeness check triggers reindexing.
+    batch_size = _UPSERT_BATCH_SIZE if QDRANT_URL else len(points)
+    for start in range(0, len(points), batch_size):
+        client.upsert(
+            collection_name=collection,
+            points=points[start:start + batch_size],
+            wait=True,
+        )
 
 
 def search_filing_chunks(

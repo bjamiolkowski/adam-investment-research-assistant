@@ -2,6 +2,9 @@
 
 from pathlib import Path
 from base64 import b64encode
+from hashlib import sha256
+from hmac import compare_digest
+import os
 
 import streamlit as st
 
@@ -49,6 +52,42 @@ def render_background(show_pattern: bool) -> None:
     """)
 
 
+def authorize_access() -> bool:
+    """Require a private demo password on Render before accessing research."""
+    password = os.getenv("ADAM_ACCESS_PASSWORD", "")
+    on_render = os.getenv("RENDER", "").lower() == "true"
+
+    if not on_render and not password:
+        return True
+
+    if not 32 <= len(password) <= 256 or password != password.strip():
+        st.session_state.pop("_adam_access_token", None)
+        st.error("Private demo access is not configured. Contact the administrator.")
+        return False
+
+    # Store only a derived token in this browser session; rotating the password
+    # invalidates previously authorized sessions. Never save the login in SQLite.
+    token = sha256(password.encode("utf-8")).hexdigest()
+    authorized = st.session_state.get("_adam_access_token", "")
+    if isinstance(authorized, str) and compare_digest(token.encode(), authorized.encode()):
+        return True
+    st.session_state.pop("_adam_access_token", None)
+
+    st.title("A.D.A.M.")
+    st.caption("Private research demo")
+    with st.form("adam-access", clear_on_submit=True):
+        entered = st.text_input("Access password", type="password", max_chars=256)
+        submitted = st.form_submit_button("Sign in", type="primary")
+
+    if submitted:
+        if compare_digest(entered.encode("utf-8"), password.encode("utf-8")):
+            st.session_state["_adam_access_token"] = token
+            st.rerun()
+        else:
+            st.error("Invalid access password.")
+    return False
+
+
 def main() -> None:
     """Start the research interface."""
     st.set_page_config(
@@ -57,6 +96,8 @@ def main() -> None:
         initial_sidebar_state="expanded",
     )
     st.html(ROOT_DIR / "assets" / "styles.css")
+    if not authorize_access():
+        return
 
     initialize_session()
     render_sidebar()

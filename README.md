@@ -16,6 +16,33 @@ Set `OPENAI_API_KEY`, `TWELVE_DATA_API_KEY` and an identifying
 `SEC_EDGAR_USER_AGENT` in your local `.env` (see `.env.example`).
 Keep credentials out of version control.
 
+## Deploy a private demo on Render
+
+The native Python web service can run the app without Docker. Connect the
+repository, select the free instance, and configure:
+
+- **Build Command:** `python -m pip install -e .`
+- **Start Command:** `python -m streamlit run streamlit_app.py --server.address=0.0.0.0 --server.port=$PORT --server.headless=true`
+- **Environment variables:** `OPENAI_API_KEY`, `TWELVE_DATA_API_KEY`,
+  `SEC_EDGAR_USER_AGENT`, `QDRANT_URL`, `QDRANT_API_KEY`,
+  and `ADAM_ACCESS_PASSWORD`. Set these in Render, not in Git.
+  Use an HTTPS Qdrant Cloud cluster endpoint and a key with read/write access.
+  Both Qdrant variables can be left empty for local development.
+
+Generate the private demo password locally with
+`python -c "import secrets; print(secrets.token_urlsafe(32))"`.
+Render requires this secret (at least 32 characters) before any research
+or history is accessible. Share it only privately with trusted testers.
+This is a single shared workspace, not multi-tenant authentication or
+a hard API-spending cap. Keep personal analyses and production keys out
+of the demo; use a separate API project with usage monitoring.
+
+The free Render filesystem is temporary: SQLite history and settings may
+be lost on restart, redeploy or idle shutdown. Qdrant Cloud persists filing
+indexes separately, subject to its own retention and quota limits.
+The 512 MB instance must be tested with actual filings; the deployment
+does not guarantee enough memory for every research request.
+
 ## Research and settings
 
 - Enter a bare ticker or an unrestricted question such as `Analyze NVDA`
@@ -36,7 +63,8 @@ Keep credentials out of version control.
   export and permanent deletion. The research sidebar also supports history.
 - **Settings** saves DCF and display preferences in `data/ui_settings.json`.
   It shows configuration presence without displaying credentials.
-  Model and API credentials remain configured through the local `.env`.
+  Model and API credentials remain configured through environment variables
+  or the local `.env`.
 - For upgrades, extract the archive over the existing project files or into
   a new folder. Preserve the existing `.env`, `data/`, `.git/` and
   `.venv/` as appropriate. Reinstall dependencies from the repository root.
@@ -44,7 +72,8 @@ Keep credentials out of version control.
 ## Data and limitations
 
 - Research is saved in `data/memory.sqlite`; filing indexes are stored
-  under `data/filings`. Keep your existing `data/` directory when upgrading.
+  under `data/filings` by default, or in the configured Qdrant Cloud cluster.
+  Keep your existing `data/` directory when upgrading.
 - Research results are historical snapshots. Run a new analysis to apply
   corrected retrieval and calculations to previously saved reports.
 - Revenue charts use reported segment classifications and reconciled
