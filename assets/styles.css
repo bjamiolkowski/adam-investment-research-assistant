@@ -27,8 +27,22 @@
 [data-testid="stSidebarUserContent"] hr { margin: .55rem 0; border-color: #293541; }
 
 .adam-brand { text-align: center; padding: 0 0 .45rem; }
-.adam-brand h1 { font-size: 2.45rem; line-height: 1.1; letter-spacing: .025em; margin: 0; padding: 0; }
-.adam-brand p { font-size: .92rem; color: #d0d8e0; margin: .3rem 0 0; }
+.adam-brand h1 {
+    font-size: 2.45rem;
+    font-weight: 600;
+    line-height: 1.1;
+    letter-spacing: .095em;
+    color: #e8edf2;
+    margin: 0;
+    padding: 0;
+}
+.adam-brand p {
+    font-size: .82rem;
+    font-weight: 400;
+    letter-spacing: .035em;
+    color: #c6b67a;
+    margin: .45rem 0 0;
+}
 [class*="st-key-nav-item-"][class*="-active"], .st-key-active-history {
     border-left: 3px solid var(--adam-green);
     background-color: #202c38;
@@ -822,3 +836,121 @@
 
 /* Missing observations are distinct from numeric zero and negative returns. */
 .adam-card .adam-na, .adam-cagr .adam-na { color: var(--adam-muted); font-weight: 400; }
+
+/* Public API-key connection screen; scoped to the unauthenticated view. */
+[data-testid="stMainBlockContainer"]:has(.st-key-public-login) {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    min-height: 100dvh;
+    box-sizing: border-box;
+    padding: 3rem 1rem;
+    zoom: 1;
+}
+[data-testid="stMainBlockContainer"]:has(.st-key-public-login) > [data-testid="stVerticalBlock"] {
+    align-items: center;
+}
+.st-key-public-login {
+    max-width: 540px;
+    margin-inline: auto;
+}
+.st-key-public-login .adam-brand {
+    padding: 0 0 .8rem;
+}
+.st-key-public-login .adam-brand h1 {
+    font-size: 3.25rem;
+    line-height: 1.04;
+}
+.st-key-public-login .adam-brand p {
+    font-size: .91rem;
+    margin-top: .65rem;
+}
+.st-key-public-login [data-testid="stForm"] {
+    background: var(--adam-panel);
+    border: 1px solid #35414e;
+    border-radius: 14px;
+    padding: 1.85rem 2rem 1.65rem;
+}
+.st-key-public-login .adam-login-heading h2 {
+    margin: 0 0 .5rem;
+    padding: 0;
+    color: var(--adam-ink);
+    font-size: 1.55rem;
+    font-weight: 650;
+    line-height: 1.2;
+}
+.st-key-public-login .adam-login-heading p {
+    margin: 0 0 .4rem;
+    color: #b8c5d2;
+    font-size: .94rem;
+    line-height: 1.45;
+}
+.st-key-public-login .adam-api-key-label {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: .3rem .6rem;
+    margin: 0 0 .45rem;
+    color: var(--adam-ink);
+    font-size: .92rem;
+    font-weight: 600;
+}
+.st-key-public-login .adam-api-key-label a {
+    color: var(--adam-accent);
+    font-size: .85rem;
+    font-weight: 400;
+    text-decoration: none;
+}
+.st-key-public-login .adam-api-key-label a:hover {
+    text-decoration: underline;
+}
+.st-key-public-login [data-baseweb="input"] {
+    min-height: 46px;
+    background: #0b141e;
+    border: 1px solid #3a4855;
+    border-radius: 8px;
+}
+.st-key-public-login [data-baseweb="input"]:focus-within {
+    border-color: var(--adam-accent);
+}
+.st-key-public-login [data-baseweb="input"] input {
+    color: var(--adam-ink);
+    font-size: .94rem;
+}
+.st-key-public-login [data-baseweb="input"] input::placeholder {
+    color: #8292a3;
+    opacity: 1;
+}
+.st-key-public-login [data-testid="stFormSubmitButton"] button {
+    background: var(--adam-accent);
+    color: #101821;
+    border-color: var(--adam-accent);
+    border-radius: 8px;
+    min-height: 46px;
+    margin-top: .35rem;
+    font-weight: 650;
+}
+.st-key-public-login [data-testid="stFormSubmitButton"] button:hover {
+    background: #e4d18c;
+    border-color: #e4d18c;
+    color: #101821;
+}
+.st-key-public-login [data-testid="stCaptionContainer"] {
+    border-top: 1px solid var(--adam-border);
+    padding-top: .9rem;
+    margin-top: .3rem;
+}
+.st-key-public-login [data-testid="stCaptionContainer"] p {
+    color: var(--adam-muted);
+    font-size: .82rem;
+    line-height: 1.5;
+}
+@media (max-width: 560px) {
+    [data-testid="stMainBlockContainer"]:has(.st-key-public-login) {
+        padding: 3.75rem .85rem 1.5rem;
+    }
+    .st-key-public-login .adam-brand h1 { font-size: 2.75rem; }
+    .st-key-public-login [data-testid="stForm"] { padding: 1.4rem 1.2rem; }
+}

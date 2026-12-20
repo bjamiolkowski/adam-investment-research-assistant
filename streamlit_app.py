@@ -112,25 +112,59 @@ def authorize_public() -> ProviderCredentials | None:
     if isinstance(credentials, ProviderCredentials):
         return credentials
 
-    st.title("A.D.A.M.")
-    st.caption("Agentic Data Analytics for Markets")
-    st.subheader("Connect your API keys")
-    st.write("Use your own OpenAI and Twelve Data accounts. Research uses your provider quotas and may incur charges on your accounts.")
-    st.caption("Your keys are sent to this server and used for provider requests during this session. "
-               "They are not saved to ADAM's research database. Use dedicated keys and revoke them after testing if needed.")
-    with st.form("public-byok", clear_on_submit=True):
-        openai = st.text_input("OpenAI API key", type="password", max_chars=512)
-        twelve = st.text_input("Twelve Data API key", type="password", max_chars=512)
-        st.markdown("[Get an OpenAI key](https://platform.openai.com/api-keys) · [Get a Twelve Data key](https://twelvedata.com/account/api-keys)")
-        submitted = st.form_submit_button("Connect", type="primary")
-    if submitted:
-        try:
-            st.session_state["_provider_credentials"] = ProviderCredentials(openai.strip(), twelve.strip())
-        except ValueError:
-            st.error("Enter both API keys without spaces.")
-        else:
-            st.rerun()
+    render_background(True)
+    with st.container(key="public-login", width=540, gap="medium"):
+        st.html(
+            '<div class="adam-brand"><h1>A.D.A.M.</h1>'
+            '<p>Agentic Data Analytics for Markets</p></div>'
+        )
+        with st.form("public-byok", clear_on_submit=True):
+            st.html(
+                '<div class="adam-login-heading"><h2>Connect your API keys</h2>'
+                '<p>Use your own OpenAI and Twelve Data accounts. Research uses '
+                'your provider quotas and may incur charges.</p></div>'
+            )
+            openai = render_api_key_field(
+                "OpenAI API key", "https://platform.openai.com/api-keys", "openai-key-field"
+            )
+            twelve = render_api_key_field(
+                "Twelve Data API key",
+                "https://twelvedata.com/account/api-keys",
+                "twelve-data-key-field",
+            )
+            submitted = st.form_submit_button("Connect", type="primary", width="stretch")
+            st.caption(
+                ":material/lock: Your keys are sent to this server and used for provider "
+                "requests during this session. They are not saved to A.D.A.M.'s research "
+                "database. Use dedicated keys and revoke them after testing if needed."
+            )
+        if submitted:
+            try:
+                st.session_state["_provider_credentials"] = ProviderCredentials(
+                    openai.strip(), twelve.strip()
+                )
+            except ValueError:
+                st.error("Enter both API keys without spaces.")
+            else:
+                st.rerun()
     return None
+
+
+def render_api_key_field(label: str, url: str, key: str) -> str:
+    """Render a masked API input with its provider's key creation link."""
+    with st.container(key=key, gap=None):
+        st.html(
+            f'<div class="adam-api-key-label"><span>{label}</span>'
+            f'<a href="{url}" target="_blank" rel="noopener noreferrer">'
+            'Get an API key &#8599;</a></div>'
+        )
+        return st.text_input(
+            label,
+            type="password",
+            max_chars=512,
+            placeholder=f"Enter your {label}",
+            label_visibility="collapsed",
+        )
 
 
 def main() -> None:
