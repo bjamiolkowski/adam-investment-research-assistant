@@ -1,6 +1,9 @@
 """Research input and company header."""
 
+from base64 import b64encode
 from html import escape
+from inspect import signature
+from uuid import uuid4
 from urllib.parse import urlparse
 from datetime import datetime
 from time import monotonic
@@ -75,12 +78,11 @@ def render_research_input(*, centered: bool = False) -> None:
 
 
 def _render_progress_frame(document: str) -> None:
-    if hasattr(st, "iframe"):
-        st.iframe(document, height=405, tab_index=-1, alt="Research progress")
+    """Render directly in the workspace, without a separate iframe background."""
+    if "unsafe_allow_javascript" in signature(st.html).parameters:
+        st.html(document, unsafe_allow_javascript=True)
     else:
-        from streamlit.components.v1 import html as component_html
-
-        component_html(document, height=405, scrolling=False)
+        st.html(document)
 
 
 def render_research_progress(planning: bool):
@@ -96,55 +98,71 @@ def render_research_progress(planning: bool):
         nonlocal previous
         percent = min(100, max(0, round(completed / total * 100)))
         elapsed = max(0, round((monotonic() - started) * 1000))
-        # The iframe contains only escaped status text and numeric progress.
-        # Its clock continues running even while a provider call is blocking.
+        clock_id = f"adam-elapsed-{uuid4().hex}"
+
+        # Encode the ring as an image because st.html sanitizes inline SVG.
+        # The image has no rectangular background; its original gold arc is retained.
+        ring = f"""
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 236 236">
+            <style>
+                .progress {{ animation: fill-ring .45s ease-out both; }}
+                @keyframes fill-ring {{
+                    from {{ stroke-dasharray: {previous} 100; }}
+                    to {{ stroke-dasharray: {percent} 100; }}
+                }}
+                @media (prefers-reduced-motion: reduce) {{
+                    .progress {{ animation: none; }}
+                }}
+            </style>
+            <circle cx="118" cy="118" r="110" fill="#080e16"
+                stroke="#293540" stroke-width="16"/>
+            <circle class="progress" cx="118" cy="118" r="110" pathLength="100"
+                fill="none" stroke="#d8c477" stroke-width="16" stroke-linecap="round"
+                stroke-dasharray="{percent} 100" transform="rotate(-90 118 118)"
+                visibility="{'hidden' if percent == 0 else 'visible'}"/>
+        </svg>
+        """
+        encoded_ring = b64encode(ring.encode("utf-8")).decode("ascii")
+        seconds = elapsed // 1000
+        # The script uses only generated ids and numeric values; status text is escaped.
+        # Older Streamlit versions safely retain the server-rendered elapsed time.
         document = f"""
-        <!doctype html>
-        <html lang="en">
-        <head><meta charset="utf-8"><style>
-            :root {{ color-scheme: dark; }}
-            html, body {{ margin: 0; background: transparent; color: #edf1f5; }}
-            body {{ font-family: "Open Sans", system-ui, sans-serif; text-align: center; }}
-            .ring {{ width: min(236px, 75vw); height: auto; display: block; margin: 0 auto; }}
-            .track {{ fill: #080e16; stroke: #293540; stroke-width: 16; }}
-            .progress {{ fill: none; stroke: #d8c477; stroke-width: 16; stroke-linecap: round;
-                stroke-dasharray: {percent} 100; animation: fill-ring .45s ease-out both; }}
-            @keyframes fill-ring {{
-                from {{ stroke-dasharray: {previous} 100; }}
-                to {{ stroke-dasharray: {percent} 100; }}
-            }}
-            .number {{ font-size: 58px; font-weight: 600; fill: #edf1f5; }}
-            h1 {{ font-size: 29px; font-weight: 600; margin: 35px 0 12px; line-height: 1.2; }}
-            .stage {{ color: #b8c5d2; font-size: 17px; margin: 0 8px; line-height: 1.35; }}
-            .elapsed {{ color: #a7b3c0; font-size: 14px; margin: 17px 0 0; }}
-            @media (max-width: 500px) {{ h1 {{ font-size: 24px; }} .stage {{ font-size: 15px; }} }}
-            @media (prefers-reduced-motion: reduce) {{ .progress {{ animation: none; }} }}
-        </style></head>
-        <body>
-            <svg class="ring" viewBox="0 0 236 236" role="progressbar"
+        <div class="adam-loading-view">
+            <div class="adam-loading-ring" role="progressbar"
                  aria-label="Completed research stages" aria-valuemin="0"
                  aria-valuemax="100" aria-valuenow="{percent}">
-                <circle class="track" cx="118" cy="118" r="110"/>
-                <circle class="progress" cx="118" cy="118" r="110" pathLength="100"
-                    transform="rotate(-90 118 118)" visibility="{'hidden' if percent == 0 else 'visible'}"/>
-                <text class="number" x="118" y="118" dy=".35em" text-anchor="middle">{percent}%</text>
-            </svg>
+                <img src="data:image/svg+xml;base64,{encoded_ring}" alt="">
+                <span class="adam-loading-number" aria-hidden="true">{percent}%</span>
+            </div>
             <h1>{title}</h1>
-            <p class="stage" role="status">{escape(stage)}</p>
-            <p class="elapsed">Elapsed time: <span id="elapsed">00:00</span></p>
-            <script>
+            <p class="adam-loading-stage" role="status">{escape(stage)}</p>
+            <p class="adam-loading-elapsed">Elapsed time:
+                <span id="{clock_id}">{seconds // 60:02d}:{seconds % 60:02d}</span>
+            </p>
+        </div>
+        <script>
+            (() => {{
+                const display = document.getElementById("{clock_id}");
+                if (!display) return;
                 const offset = {elapsed};
                 const start = performance.now();
-                const display = document.getElementById("elapsed");
                 function tick() {{
                     const seconds = Math.floor((offset + performance.now() - start) / 1000);
                     display.textContent = String(Math.floor(seconds / 60)).padStart(2, "0")
                         + ":" + String(seconds % 60).padStart(2, "0");
                 }}
                 tick();
-                if ({percent} < 100) setInterval(tick, 250);
-            </script>
-        </body></html>
+                if ({percent} < 100) {{
+                    const timer = setInterval(() => {{
+                        if (!display.isConnected) {{
+                            clearInterval(timer);
+                            return;
+                        }}
+                        tick();
+                    }}, 250);
+                }}
+            }})();
+        </script>
         """
         with slot.container():
             _render_progress_frame(document)
