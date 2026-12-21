@@ -8,7 +8,8 @@ from adam.ui.session import clear_history, delete_research, navigate, new_resear
 
 def render_sidebar() -> None:
     """Render navigation, history, and research controls."""
-    pending = bool(st.session_state.pending_research)
+    busy = st.session_state.get("research_action") is not None
+    pending = bool(st.session_state.pending_research) or busy
     page = st.session_state.page
     with st.sidebar:
         with st.container(key="sidebar-shell", gap="small"):
@@ -27,7 +28,7 @@ def render_sidebar() -> None:
                 with st.container(key=f"nav-item-{target}" + ("-active" if page == target else "")):
                     st.button(label, icon=f":material/{icon}:", key=f"nav-{target}",
                               width="stretch", on_click=navigate, args=(target,),
-                              disabled=pending and target != "research")
+                              disabled=busy or (pending and target != "research"))
             st.divider()
             with st.container(key="analysis-heading", gap=None):
                 if st.session_state.history:
@@ -73,5 +74,5 @@ def render_sidebar() -> None:
                 if public_demo_enabled():
                     st.button("Disconnect", icon=":material/logout:", width="stretch",
                               on_click=disconnect_public_session, key="disconnect-byok",
-                              help="Remove your API keys, preferences and analyses from this session.")
+                              disabled=busy, help="Remove your API keys, preferences and analyses from this session.")
                 st.caption("A.D.A.M. | Investment Research")

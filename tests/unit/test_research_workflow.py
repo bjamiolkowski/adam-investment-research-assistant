@@ -449,3 +449,43 @@ def test_approval_requires_checkpointer(components):
             model=model,
             require_approval=True,
         )
+
+
+def test_progress_stream_preserves_human_approval(components):
+    _, model, supervisor, agents = components
+    supervisor.invoke.return_value = {
+        "structured_response": ResearchPlan(tasks=[
+            ResearchTask(agent="analytics", question="Analyze profitability."),
+            ResearchTask(agent="analytics", question="Analyze financial strength."),
+        ])
+    }
+    checkpointer = create_checkpointer()
+    workflow = research_workflow.create_research_workflow(
+        model, checkpointer=checkpointer, require_approval=True,
+    )
+    config = {"configurable": {"thread_id": "progress-test"}}
+    from adam.ui.session import _stream_result
+
+    events = []
+    def progress(completed, total, stage):
+        events.append((completed, total, stage))
+
+    pending = _stream_result(
+        workflow, {"messages": [{"role": "user", "content": "Analyze financials."}]},
+        config, progress,
+    )
+    assert pending["__interrupt__"]
+    assert pending["research_results"] == []
+    assert [event[:2] for event in events] == [(1, 3), (2, 3)]
+    agents["analytics"].invoke.assert_not_called()
+
+    events.clear()
+    result = _stream_result(workflow, Command(resume=True), config, progress)
+    assert not result.get("__interrupt__")
+    assert result["messages"][-1].content == "Final research response."
+    assert len(result["research_results"]) == 2
+    assert [event[:2] for event in events] == [(0, 5), (1, 5), (2, 5), (3, 5), (4, 5)]
+    assert "Task 1 of 2" in events[0][2]
+    assert "Task 2 of 2" in events[1][2]
+    assert not workflow.get_state(config).next
+    assert agents["analytics"].invoke.call_count == 2

@@ -91,6 +91,7 @@ def initialize_session() -> None:
     st.session_state.setdefault("active_research", None)
     st.session_state.setdefault("pending_research", None)
     st.session_state.setdefault("page", "research")
+    st.session_state.setdefault("research_action", None)
     if "preferences" not in st.session_state:
         try:
             st.session_state.preferences = Preferences() if public_demo_enabled() else load_preferences()
@@ -249,7 +250,42 @@ def _store_result(thread_id: str, query: str, result: dict) -> None:
     open_research(thread_id)
 
 
-def _invoke(thread_id: str, query: str, payload) -> None:
+def queue_research() -> None:
+    """Queue the submitted question before the workspace is rendered."""
+    query = st.session_state.get("research-question", "").strip()
+    if query and not st.session_state.pending_research and not st.session_state.research_action:
+        st.session_state.research_action = ("plan", query)
+
+
+def queue_approval() -> None:
+    """Queue execution of the currently displayed plan once."""
+    pending = st.session_state.pending_research
+    if pending and not st.session_state.research_action:
+        st.session_state.research_action = ("approve", pending["id"])
+
+
+def _stream_result(workflow, payload, config, progress) -> dict:
+    """Consume progress on the Streamlit thread; retain invoke's result shape."""
+    result = None
+    interrupts = []
+    for mode, value in workflow.stream(
+        payload, config=config, stream_mode=["values", "updates", "custom"],
+    ):
+        if mode == "values":
+            result = value
+        elif mode == "updates" and isinstance(value, dict):
+            interrupts.extend(value.get("__interrupt__") or ())
+        elif mode == "custom" and isinstance(value, dict):
+            if value.get("type") == "research_progress":
+                progress(value["completed"], value["total"], value["stage"])
+    if interrupts:
+        return {**(result or {}), "__interrupt__": interrupts}
+    if result is None:
+        raise RuntimeError("Research workflow returned no result.")
+    return result
+
+
+def _invoke(thread_id: str, query: str, payload, progress=None) -> None:
     with session_memory() as checkpointer:
         workflow = create_research_workflow(
             create_chat_model(), checkpointer=checkpointer,
@@ -259,24 +295,30 @@ def _invoke(thread_id: str, query: str, payload) -> None:
         config = {"configurable": {"thread_id": thread_id}}
         if public_demo_enabled():
             config["max_concurrency"] = 1
-        result = workflow.invoke(payload, config=config)
+        result = (
+            _stream_result(workflow, payload, config, progress)
+            if progress is not None
+            else workflow.invoke(payload, config=config)
+        )
         if public_demo_enabled() and not result.get("__interrupt__"):
             checkpointer.delete_thread(thread_id)
     _store_result(thread_id, query, result)
+    if progress is not None:
+        progress(1, 1, "Research plan ready" if result.get("__interrupt__") else "Complete")
 
 
-def run_research(query: str) -> None:
+def run_research(query: str, progress=None) -> None:
     if st.session_state.pending_research:
         raise RuntimeError("Approve or cancel the pending research first.")
-    _invoke(str(uuid4()), query, {"messages": [{"role": "user", "content": query}]})
+    _invoke(str(uuid4()), query, {"messages": [{"role": "user", "content": query}]}, progress)
 
 
-def resume_research(approved: bool) -> None:
+def resume_research(approved: bool, progress=None) -> None:
     pending = st.session_state.pending_research
     if pending is None:
         return
     if approved:
-        _invoke(pending["id"], pending["query"], Command(resume=True))
+        _invoke(pending["id"], pending["query"], Command(resume=True), progress)
     else:
         with session_memory() as checkpointer:
             checkpointer.delete_thread(pending["id"])

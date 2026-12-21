@@ -1037,3 +1037,35 @@
     }
     .st-key-research-start .adam-research-heading h1 { font-size: 1.9rem; }
 }
+
+
+/* Dedicated progress screen: preserve the workspace background and sidebar. */
+[data-testid="stAppViewContainer"]:has(.st-key-research-loading) [data-testid="stHeader"] {
+    background: transparent;
+}
+[data-testid="stMainBlockContainer"]:has(.st-key-research-loading) {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    min-height: 100dvh;
+    box-sizing: border-box;
+    padding: 4.5rem 1rem 5rem;
+    zoom: 1;
+}
+[data-testid="stMainBlockContainer"]:has(.st-key-research-loading) > [data-testid="stVerticalBlock"] {
+    align-items: center;
+    justify-content: center;
+    justify-content: safe center;
+}
+/* Old widgets can remain temporarily mounted while Streamlit reruns. */
+[data-testid="stMainBlockContainer"]:has(.st-key-research-loading)
+    > [data-testid="stVerticalBlock"]
+    > :not(.st-key-research-loading):not(:has(.st-key-research-loading)) {
+    display: none;
+}
+.st-key-research-loading {
+    width: 100%;
+    max-width: 720px;
+    margin-inline: auto;
+}

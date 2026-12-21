@@ -13,6 +13,7 @@ from langchain_core.messages import (
     ToolMessage,
 )
 from langgraph.checkpoint.base import BaseCheckpointSaver
+from langgraph.config import get_stream_writer
 from langgraph.graph import END, START, MessagesState, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import Command, interrupt
@@ -26,6 +27,16 @@ from adam.prompts.supervisor_prompt import (
     REFLECTION_SYSTEM_PROMPT,
     SYNTHESIS_SYSTEM_PROMPT,
 )
+
+
+def _report_progress(completed: int, total: int, stage: str) -> None:
+    """Emit UI-neutral progress without changing graph state or checkpoints."""
+    get_stream_writer()({
+        "type": "research_progress",
+        "completed": completed,
+        "total": total,
+        "stage": stage,
+    })
 
 
 class ResearchState(MessagesState):
@@ -109,10 +120,12 @@ def create_research_workflow(
     }
 
     def plan_research(state: ResearchState) -> dict:
+        _report_progress(1, 3, "Building research plan")
         result = supervisor.invoke({
             "messages": state["messages"],
         })
 
+        _report_progress(2, 3, "Finalizing research plan")
         plan = result["structured_response"]
         if valuation_defaults is not None:
             query = next((message.content for message in reversed(state["messages"])
@@ -176,7 +189,16 @@ def create_research_workflow(
         research_results = []
         tool_records = []
 
-        for task in state["plan"].tasks:
+        tasks = state["plan"].tasks
+        total = len(tasks) + 3  # Synthesis, reflection and report storage.
+        labels = {
+            "structured_data": "Retrieving structured data",
+            "unstructured_data": "Researching company filings",
+            "analytics": "Running financial analysis",
+        }
+        for index, task in enumerate(tasks):
+            stage = labels.get(task.agent, "Executing research task")
+            _report_progress(index, total, f"{stage} · Task {index + 1} of {len(tasks)}")
             result = agents[task.agent].invoke({
                 "messages": [
                     HumanMessage(content=task.question)
@@ -204,6 +226,8 @@ def create_research_workflow(
         }
 
     def synthesize_response(state: ResearchState) -> dict:
+        count = len(state["plan"].tasks)
+        _report_progress(count, count + 3, "Synthesizing research findings")
         research_context = json.dumps(
             state["research_results"],
             ensure_ascii=False,
@@ -221,6 +245,8 @@ def create_research_workflow(
         return {"draft_response": response.content}
 
     def reflect_response(state: ResearchState) -> dict:
+        count = len(state["plan"].tasks)
+        _report_progress(count + 1, count + 3, "Reviewing research report")
         review_context = json.dumps(
             {
                 "research_results": state["research_results"],
@@ -238,6 +264,7 @@ def create_research_workflow(
             ),
         ])
 
+        _report_progress(count + 2, count + 3, "Finalizing research report")
         return {"messages": [response]}
 
     workflow = StateGraph(ResearchState)

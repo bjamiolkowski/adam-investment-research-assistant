@@ -14,9 +14,12 @@ from adam.config import (
 )
 from adam.ui.session import public_request_slot
 
-from adam.ui.chat import render_company_header, render_research_input
+from adam.ui.chat import render_company_header, render_research_input, render_research_progress
 from adam.ui.overview import render_overview
-from adam.ui.session import initialize_session, resume_research, successful_records, company_quote
+from adam.ui.session import (
+    initialize_session, queue_approval, run_research, resume_research,
+    successful_records, company_quote,
+)
 from adam.ui.sidebar import render_sidebar
 from adam.ui.business_moat import render_business_moat
 from adam.ui.financials import render_financials
@@ -197,13 +200,39 @@ def render_workspace() -> None:
     render_sidebar()
 
     page = st.session_state.page
+    action = st.session_state.research_action
     preferences = st.session_state.preferences
     render_background(
         page == "research" and preferences.background_pattern and (
-            st.session_state.active_research is None
+            action is not None
+            or st.session_state.active_research is None
             or st.session_state.pending_research is not None
         )
     )
+    if action is not None:
+        kind, value = action
+        planning = kind == "plan"
+        try:
+            update = render_research_progress(planning)
+            update(0, 1, "Initializing research agents" if planning else "Starting research")
+            if planning:
+                run_research(value, progress=update)
+            else:
+                pending = st.session_state.pending_research
+                if pending and pending["id"] == value:
+                    resume_research(True, progress=update)
+        except Exception as error:
+            operation = "start" if planning else "complete"
+            st.session_state["research_error"] = (
+                f"Research could not {operation} ({type(error).__name__})."
+            )
+        finally:
+            st.session_state.research_action = None
+        st.rerun()
+
+    if error := st.session_state.pop("research_error", None):
+        st.error(error)
+
     if page == "analyses":
         render_analyses()
         return
@@ -236,12 +265,11 @@ def render_workspace() -> None:
         else:
             st.write(plan)
         approve, cancel, _ = st.columns([1.2, 1.2, 5])
-        accepted = approve.button("Approve & Run", type="primary", width="stretch")
+        approve.button("Approve & Run", type="primary", width="stretch", on_click=queue_approval)
         rejected = cancel.button("Cancel Research", width="stretch")
-        if accepted or rejected:
+        if rejected:
             try:
-                with st.spinner("Conducting research..." if accepted else "Cancelling..."):
-                    resume_research(accepted)
+                resume_research(False)
             except Exception as error:
                 st.error(f"Research could not complete ({type(error).__name__}).")
             else:

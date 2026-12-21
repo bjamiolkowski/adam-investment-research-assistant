@@ -398,6 +398,14 @@ def test_render_public_byok(monkeypatch, tmp_path):
     paths = []
     deleted = []
     seen = []
+    progress_documents = []
+    render_component = chat._render_progress_frame
+
+    def track_progress(document, **kwargs):
+        progress_documents.append(document)
+        return render_component(document, **kwargs)
+
+    monkeypatch.setattr(chat, "_render_progress_frame", track_progress)
 
     @session.session_cache(ttl=60)
     def cached_quote(symbol):
@@ -427,6 +435,17 @@ def test_render_public_byok(monkeypatch, tmp_path):
             if isinstance(payload, dict):
                 return {"__interrupt__": [SimpleNamespace(value={"plan": {"tasks": []}})]}
             return {"messages": []}
+
+        def stream(self, payload, config=None, stream_mode=None):
+            assert stream_mode == ["values", "updates", "custom"]
+            result = self.invoke(payload, config)
+            yield "custom", {
+                "type": "research_progress", "completed": 1,
+                "total": 3, "stage": "Test stage",
+            }
+            yield "values", {k: v for k, v in result.items() if k != "__interrupt__"}
+            if result.get("__interrupt__"):
+                yield "updates", {"__interrupt__": result["__interrupt__"]}
 
     monkeypatch.setattr(session, "create_research_workflow", lambda key, **kw: Flow(key))
     app = Path(__file__).resolve().parents[2] / "streamlit_app.py"
@@ -464,9 +483,11 @@ def test_render_public_byok(monkeypatch, tmp_path):
         next(btn for btn in view.button if btn.label == "Research" and btn.key != "nav-research").click().run()
         assert not view.exception
         assert view.session_state.pending_research
+        assert view.session_state.research_action is None
         next(btn for btn in view.button if btn.label == "Approve & Run").click().run()
         assert not view.exception
         assert not view.session_state.pending_research
+        assert view.session_state.research_action is None
 
     first.button(key="nav-settings").click().run()
     assert not first.exception
@@ -486,6 +507,14 @@ def test_render_public_byok(monkeypatch, tmp_path):
     assert paths[0] == paths[1] and paths[2] == paths[3] and paths[0] != paths[2]
     assert len(deleted) == 2
     assert seen == [("sk-test-one", "twelve-one")] * 2 + [("sk-test-two", "twelve-two")] * 2
+    assert len(progress_documents) == 12
+    for offset in range(0, 12, 3):
+        frames = progress_documents[offset:offset + 3]
+        assert [f'aria-valuenow="{value}"' in frame
+                for value, frame in zip((0, 33, 100), frames)] == [True, True, True]
+        assert "Elapsed time:" in frames[0]
+    assert "Preparing research plan" in progress_documents[0]
+    assert "Conducting research" in progress_documents[3]
     first_path = paths[0].parent
     assert first_path.exists()
 
@@ -505,6 +534,28 @@ def test_render_public_byok(monkeypatch, tmp_path):
     assert not second.exception
     assert second.session_state.history == {}
     assert not any(button.key == "clear-history" for button in second.button)
+
+    # A provider failure must dismiss the loader and permit a new request.
+    factory = session.create_research_workflow
+    monkeypatch.setattr(session, "create_research_workflow",
+                        Mock(side_effect=RuntimeError("test provider failure")))
+    second.text_input[0].set_value("Failed research")
+    next(btn for btn in second.button if btn.label == "Research" and btn.key != "nav-research").click().run()
+    assert not second.exception
+    assert any("Research could not start" in error.value for error in second.error)
+    assert second.session_state.research_action is None
+    assert not second.session_state.pending_research
+    assert second.session_state.history == {}
+
+    monkeypatch.setattr(session, "create_research_workflow", factory)
+    second.text_input[0].set_value("Cancel this research")
+    next(btn for btn in second.button if btn.label == "Research" and btn.key != "nav-research").click().run()
+    assert second.session_state.pending_research
+    next(btn for btn in second.button if btn.label == "Cancel Research").click().run()
+    assert not second.exception
+    assert second.session_state.research_action is None
+    assert not second.session_state.pending_research
+    assert second.session_state.history == {}
 
     # Local mode remains available without the public form.
     monkeypatch.delenv("RENDER")
