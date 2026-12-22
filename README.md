@@ -1,27 +1,16 @@
-<h1 align="center">A.D.A.M.</h1>
+# A.D.A.M.
 
-<p align="center">
-  <strong>Agentic Data Analytics for Markets</strong>
-</p>
+**Agentic Data Analytics for Markets**
 
-<p align="center">
-  <a href="https://adam-investment-research-assistant.onrender.com/">
-    <strong>Live Application</strong>
-  </a>
-  ·
-  <a href="#demo">Video Demo</a>
-</p>
+[Live Application](https://adam-investment-research-assistant.onrender.com) · [Video Demo](#demo)
+
+[Overview](#overview) · [Architecture](#architecture) · [Key Features](#key-features) · [Technology Stack](#technology-stack) · [Evaluation](#evaluation--testing) · [Getting Started](#getting-started)
 
 ## Overview
 
-A.D.A.M. is a multi-agent AI system for fundamental
-investment research. It combines financial data from
-SEC EDGAR and Twelve Data with hierarchical RAG,
-deterministic financial analytics, and DCF valuation.
+A.D.A.M. is a multi-agent AI system for fundamental investment research. It combines financial data from SEC EDGAR and Twelve Data with hierarchical RAG, deterministic financial analytics, and DCF valuation.
 
-Specialized agents operate within a supervisor-led
-workflow with human-in-the-loop approval, delivering
-structured investment research reports.
+Specialized agents operate within a supervisor-led workflow with human-in-the-loop approval, delivering structured investment research reports.
 
 ## Demo
 
