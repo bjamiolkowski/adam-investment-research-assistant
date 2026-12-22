@@ -1,6 +1,16 @@
-# A.D.A.M.
+<h1 align="center">A.D.A.M.</h1>
 
-**Agentic Data Analytics for Markets**
+<p align="center">
+  <strong>Agentic Data Analytics for Markets</strong>
+</p>
+
+<p align="center">
+  <a href="https://adam-investment-research-assistant.onrender.com/">
+    <strong>Live Application</strong>
+  </a>
+  ·
+  <a href="#demo">Video Demo</a>
+</p>
 
 ## Overview
 
@@ -14,7 +24,5 @@ workflow with human-in-the-loop approval, delivering
 structured investment research reports.
 
 ## Demo
-
-[Launch A.D.A.M.](https://adam-investment-research-assistant.onrender.com/)
 
 https://github.com/user-attachments/assets/dec18cc5-ec3f-4eb5-aab6-bb0034d06b8e
