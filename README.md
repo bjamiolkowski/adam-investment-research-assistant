@@ -25,4 +25,5 @@ structured investment research reports.
 
 ## Demo
 
-https://github.com/user-attachments/assets/dec18cc5-ec3f-4eb5-aab6-bb0034d06b8e
+https://github.com/user-attachments/assets/6a2eb180-2018-4a4a-959d-8ce77fca2a05
+
