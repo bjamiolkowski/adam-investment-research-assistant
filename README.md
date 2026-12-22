@@ -21,13 +21,6 @@ https://github.com/user-attachments/assets/6a2eb180-2018-4a4a-959d-8ce77fca2a05
 A.D.A.M. uses a supervisor-led multi-agent architecture
 orchestrated with LangGraph.
 
-| Agent | Responsibility |
-|---|---|
-| Supervisor | Research planning and task assignment |
-| Structured Data Agent | Financial statements and market data retrieval |
-| Unstructured Data Agent | Hierarchical RAG over SEC filings |
-| Analytics Agent | Financial analysis and deterministic DCF valuation |
-
 ![A.D.A.M. system architecture](assets/architecture.svg)
 
 ## Key Features
