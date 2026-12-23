@@ -321,3 +321,59 @@ def test_revenue_falls_back_by_reporting_period():
         facts, metric="revenue", period_end="2024-12-31", limit=1
     )
     assert latest["observations"][0]["val"] == 150
+
+def _gross_profit_facts():
+    revenue = {**_observation("2025-01-01", "2025-12-31", 402_836_000_000, "10-K"),
+               "accn": "0000000000-26-000001"}
+    cost = {**revenue, "val": 162_535_000_000}
+    return {"facts": {"us-gaap": {
+        "RevenueFromContractWithCustomerExcludingAssessedTax": {"units": {"USD": [revenue]}},
+        "CostOfRevenue": {"units": {"USD": [cost]}},
+    }}}
+
+
+def test_gross_profit_recovers_same_filing_cost_of_revenue():
+    result = process_financial_metric(_gross_profit_facts(), "gross_profit")
+    row = result["observations"][0]
+    assert row["val"] == 240_301_000_000
+    assert row["derived"] is True
+    assert row["calculation"] == "revenue_minus_cost_of_revenue"
+    assert row["sources"][1]["xbrl_tag"] == "CostOfRevenue"
+    assert result["xbrl_tag"] is None
+    assert any("same filing" in warning for warning in result["warnings"])
+
+
+@pytest.mark.parametrize("change", [
+    {"accn": "0000000000-26-000002"}, {"start": "2025-01-02"},
+    {"filed": "2026-03-02"}, {"val": -1}, {"val": float("nan")},
+])
+def test_gross_profit_does_not_combine_incompatible_facts(change):
+    facts = _gross_profit_facts()
+    facts["facts"]["us-gaap"]["CostOfRevenue"]["units"]["USD"][0].update(change)
+    assert not process_financial_metric(facts, "gross_profit")["observations"]
+
+
+def test_gross_profit_prefers_reported_value():
+    facts = _gross_profit_facts()
+    concepts = facts["facts"]["us-gaap"]
+    row = {**concepts["CostOfRevenue"]["units"]["USD"][0], "val": 123}
+    concepts["GrossProfit"] = {"units": {"USD": [row]}}
+    result = process_financial_metric(facts, "gross_profit")
+    assert result["observations"][0]["val"] == 123
+    assert result["xbrl_tag"] == "GrossProfit"
+
+
+def test_gross_profit_refuses_conflicting_cost_facts():
+    facts = _gross_profit_facts()
+    concepts = facts["facts"]["us-gaap"]
+    row = {**concepts["CostOfRevenue"]["units"]["USD"][0], "val": 1}
+    concepts["CostOfGoodsAndServicesSold"] = {"units": {"USD": [row]}}
+    assert not process_financial_metric(facts, "gross_profit")["observations"]
+
+
+def test_gross_profit_refuses_conflicting_revenue_facts():
+    facts = _gross_profit_facts()
+    concepts = facts["facts"]["us-gaap"]
+    row = {**concepts["CostOfRevenue"]["units"]["USD"][0], "val": 500_000_000_000}
+    concepts["Revenues"] = {"units": {"USD": [row]}}
+    assert not process_financial_metric(facts, "gross_profit")["observations"]

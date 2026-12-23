@@ -1,6 +1,7 @@
 """Extract and process financial observations from XBRL company facts."""
 
 from datetime import date, timedelta
+from math import isfinite
 
 from adam.tools.fundamental_data.financial_metrics import FINANCIAL_METRICS
 
@@ -405,6 +406,72 @@ def get_reporting_period_ends(
     return period_ends
 
 
+def _gross_profit_fallback(company_facts, period, expected_ends):
+    """Derive gross profit only from matching, unambiguous reported facts.
+
+    Keep the selected revenue series as the reference. Never combine amounts
+    from different accessions, even if their fiscal dates happen to match.
+    Cumulative-to-quarter derivations are intentionally not used here.
+    """
+    if not expected_ends:
+        return {}
+
+    revenue = process_financial_metric(
+        company_facts, "revenue", period, limit=len(expected_ends),
+        period_end=next(iter(expected_ends)), reporting_ends=expected_ends,
+    )
+    cost_tags = ("CostOfRevenue", "CostOfGoodsAndServicesSold")
+    costs = {
+        tag: extract_financial_fact(company_facts, tag)
+        for tag in cost_tags
+    }
+
+    def context(row):
+        return tuple(row.get(key) for key in ("accn", "start", "end", "form", "filed"))
+
+    def valid_number(value):
+        return (isinstance(value, (int, float)) and not isinstance(value, bool)
+                and isfinite(value))
+
+    results = {}
+    for row in revenue["observations"]:
+        key = context(row)
+        tag = row["xbrl_tag"]
+        if (row["end"] not in expected_ends or row.get("derived")
+                or not all(key) or not valid_number(row.get("val"))
+                or row["val"] <= 0):
+            continue
+        # The source itself must be unambiguous, not just the deduplicated
+        # result. Conflicting revenue concepts in this filing are unsafe too.
+        revenue_definition = FINANCIAL_METRICS["revenue"]
+        matching_revenues = [
+            item.get("val")
+            for candidate in (revenue_definition.tag, *revenue_definition.fallback_tags)
+            for item in extract_financial_fact(company_facts, candidate)
+            if context(item) == key
+        ]
+        if (not matching_revenues or any(not valid_number(v) or v != row["val"]
+                                         for v in matching_revenues)):
+            continue
+        matches = [
+            {**item, "xbrl_tag": cost_tag}
+            for cost_tag, observations in costs.items()
+            for item in observations if context(item) == key
+        ]
+        if not matches or any(not valid_number(m.get("val")) or m["val"] < 0
+                              for m in matches):
+            continue
+        if len({m["val"] for m in matches}) != 1:
+            continue
+        cost = matches[0]
+        results[row["end"]] = {
+            **row, "val": row["val"] - cost["val"], "derived": True,
+            "xbrl_tag": None, "calculation": "revenue_minus_cost_of_revenue",
+            "sources": [{**row, "xbrl_tag": tag}, cost],
+        }
+    return results
+
+
 def process_financial_metric(
     company_facts: dict,
     metric: str,
@@ -554,8 +621,24 @@ def process_financial_metric(
             results_by_end[end] = {**matches[0], "xbrl_tag": tag}
             selected_tags.add(tag)
 
+    derived_gross_profit = False
+    if metric == "gross_profit":
+        missing = expected_ends - results_by_end.keys() - ambiguous_ends
+        # Request each missing date independently: the set can be noncontiguous.
+        # The helper uses the latest comparable reference filing for each date.
+        for end in sorted(missing):
+            recovered = _gross_profit_fallback(company_facts, period, {end})
+            if end in recovered:
+                results_by_end[end] = recovered[end]
+                derived_gross_profit = True
+        if derived_gross_profit:
+            warnings.append(
+                "Missing gross profit calculated as reported revenue minus cost "
+                "of revenue in the same filing and fiscal period; see sources."
+            )
+
     results = [results_by_end[end] for end in sorted(results_by_end)]
-    selected_tag = next(iter(selected_tags)) if len(selected_tags) == 1 else None
+    selected_tag = next(iter(selected_tags)) if len(selected_tags) == 1 and not derived_gross_profit else None
     if len(selected_tags) > 1:
         warnings.append(
             "Multiple XBRL concepts used across periods; check comparability "

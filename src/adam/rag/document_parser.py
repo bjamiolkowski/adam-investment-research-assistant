@@ -386,6 +386,8 @@ def segment_table_score(text: str) -> int:
     if re.search(r"(revenue|net sales)\s+(by|from).*segment|"
                  r"(by|of our)\s+(reportable |business )?segments?", lowered):
         score += 5
+    if re.search(r"revenues?, profitability, and expense information about (?:our|the) segments", lowered):
+        score += 8
     if re.search(r"disaggregated by reportable segment", lowered):
         score += 8
     if re.search(r"reconcil\w+ of revenues|total (net sales|revenues|operating businesses)", lowered):
@@ -419,10 +421,15 @@ def extract_segment_table(text: str, report_date: str) -> dict:
     def amount(cell):
         if cell in {"—", "–", "-"}:
             return Decimal(0)
+        cell = cell.strip().removeprefix("$").strip()
+        negative = cell.startswith("(") and cell.endswith(")") or cell.startswith("-")
+        if negative:
+            cell = cell[1:-1].strip() if cell.startswith("(") else cell[1:].strip()
         if not number_pattern.fullmatch(cell):
             return None
         try:
-            return Decimal(cell.replace(",", ""))
+            value = Decimal(cell.replace(",", ""))
+            return -value if negative else value
         except InvalidOperation:
             return None
 
@@ -440,10 +447,28 @@ def extract_segment_table(text: str, report_date: str) -> dict:
             return None
         return {"millions": 10**6, "billions": 10**9, "thousands": 10**3}[matches[0].lower()]
 
-    def build(names, values, factor, evidence, context):
+    adjustment_names = {
+        "hedging gains (losses)", "hedging losses (gains)",
+        "intersegment eliminations", "inter-segment eliminations",
+        "eliminations",
+    }
+
+    def build(names, values, factor, evidence, context, *, allow_adjustments=False):
         if not factor or len(names) != len(values) - 1 or len(names) < 2:
             return {}
-        if any(value is None or value < 0 for value in values):
+        if any(value is None for value in values):
+            return {}
+        adjustments = []
+        segments = []
+        for name, value in zip(names, values[:-1], strict=True):
+            entry = {"name": name, "revenue": float(value * factor), "evidence": evidence}
+            if allow_adjustments and name.casefold() in adjustment_names:
+                adjustments.append(entry)
+            elif value < 0:
+                return {}
+            elif value > 0:
+                segments.append(entry)
+        if not segments:
             return {}
         total = values[-1]
         if total <= 0 or sum(values[:-1]) != total:
@@ -460,11 +485,8 @@ def extract_segment_table(text: str, report_date: str) -> dict:
             "currency": "USD",
             "total_revenue": float(total * factor),
             "total_evidence": evidence,
-            "segments": [
-                {"name": name, "revenue": float(value * factor), "evidence": evidence}
-                for name, value in zip(names, values[:-1], strict=True)
-                if value > 0
-            ],
+            "segments": segments,
+            **({"reconciliation_adjustments": adjustments} if adjustments else {}),
         }
 
     # Column-oriented: explicit reportable segment context followed by
@@ -516,42 +538,56 @@ def extract_segment_table(text: str, report_date: str) -> dict:
                         if result:
                             return result
 
-    # Row-oriented: explicit revenue-by-reportable-segment heading, year,
-    # scale, one row per segment followed by a reported total.
+    # Row-oriented: select the exact fiscal-year column, independent of
+    # ordering. Mixed-metric segment notes must identify the revenue section.
     for index, line in enumerate(lines):
-        if not re.search(r"(revenues?|net sales)\s+by\s+(reportable |business )?segments?", line, re.I):
-            continue
-        if "|" in line:
+        direct = re.search(r"(revenues?|net sales)\s+by\s+(reportable |business )?segments?", line, re.I)
+        mixed = re.search(
+            r"revenues?, profitability, and expense information about (?:our|the) segments",
+            line, re.I,
+        )
+        if not (direct or mixed) or "|" in line:
             continue
         names, values, evidence, context = [], [], [], [line]
-        for row in lines[index + 1:index + 20]:
+        year_column, year_count = None, 0
+        in_revenues = bool(direct)
+        for row in lines[index + 1:index + 36]:
             context.append(row)
             rc = cells(row)
-            if "|" not in row:
-                if names:
-                    break
-                continue
-            if len(rc) < 2 or amount(rc[1]) is None or amount(rc[0]) is not None:
-                if names:
-                    break
-                continue
             if not names:
-                # The first dated column must be the current fiscal year.
-                headings = [re.findall(r"\b20\d{2}\b", heading)
-                            for heading in context[:-1] if "|" in heading]
-                dated = [years for years in headings if years]
-                if dated and dated[-1][0] != year:
+                if rc and rc[0].casefold().rstrip(":") in {"revenue", "revenues", "net sales"} and len(rc) == 1:
+                    in_revenues = True
+                    continue
+                years = rc[1:] if rc and rc[0].casefold() in {"year", "segment"} else rc
+                if years and all(re.fullmatch(r"20\d{2}", y) for y in years):
+                    # Duplicate years often represent a quarterly and YTD
+                    # column pair, which cannot be treated as annual data.
+                    if len(set(years)) != len(years) or year not in years:
+                        break
+                    year_column, year_count = years.index(year), len(years)
+                    continue
+            if len(rc) < 2 or "|" not in row:
+                if names:
                     break
-                if not re.search(rf"\b{year}\b", "\n".join(context[:-1])):
-                    break
+                continue
+            if not in_revenues or year_column is None:
+                continue
+            if len(rc) != year_count + 1 or amount(rc[0]) is not None:
+                break
+            row_values = [amount(cell) for cell in rc[1:]]
+            if any(value is None for value in row_values):
+                break
+            value = row_values[year_column]
             if rc[0].casefold() in {"total", "total revenues", "total revenue", "total net sales"}:
-                result = build(names, [*values, amount(rc[1])],
-                               scale("\n".join(context)), "\n".join([*evidence, row]),
-                               "\n".join(context))
+                result = build(
+                    names, [*values, value], scale("\n".join(context)),
+                    "\n".join([*evidence, row]), "\n".join(context),
+                    allow_adjustments=True,
+                )
                 if result:
                     return result
                 break
             names.append(rc[0])
-            values.append(amount(rc[1]))
+            values.append(value)
             evidence.append(row)
     return {}

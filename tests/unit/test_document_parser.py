@@ -202,7 +202,7 @@ Total net sales | $ | 100 | 80 | 60
     assert result["total_revenue"] == 100_000_000
     assert [segment["revenue"] for segment in result["segments"]] == [60_000_000, 40_000_000]
     assert not extract_segment_table(text.replace("100 |", "110 |"), "2026-09-30")
-    assert not extract_segment_table(text.replace("2026 | 2025", "2025 | 2026"), "2026-09-30")
+    assert extract_segment_table(text.replace("2026 | 2025", "2025 | 2026"), "2026-09-30")["total_revenue"] == 80_000_000
     assert not extract_segment_table(text, "2027-09-30")
 
 
@@ -220,3 +220,31 @@ $ | 23 | 32 | 45 | 100
     assert result["total_revenue"] == 100_000_000
     assert len(result["segments"]) == 3
     assert not extract_segment_table(text.replace("23 | 32", "24 | 31"), "2025-12-31")
+
+def test_extract_segment_revenue_with_signed_reconciliation():
+    from adam.rag.document_parser import extract_segment_table, segment_table_score
+
+    text = """The following table presents revenue, profitability, and expense information about our segments (in millions):
+Year Ended December 31,
+| 2023 | 2024 | 2025
+Revenues: | | |
+Google Services | $ 272,543 | $ 304,930 | $ 342,721
+Google Cloud | 33,088 | 43,229 | 58,705
+Other Bets | 1,527 | 1,648 | 1,537
+Hedging gains (losses) | 236 | 211 | (127)
+Total revenues | $ 307,394 | $ 350,018 | $ 402,836
+Operating income (loss): | | |
+Google Services | $ 95,858 | $ 121,263 | $ 139,404
+"""
+    result = extract_segment_table(text, "2025-12-31")
+    assert segment_table_score(text) > 0
+    assert result["total_revenue"] == 402_836_000_000
+    assert [s["revenue"] for s in result["segments"]] == [342_721e6, 58_705e6, 1_537e6]
+    assert result["reconciliation_adjustments"][0]["revenue"] == -127e6
+    assert sum(s["revenue"] for s in result["segments"]) + sum(
+        a["revenue"] for a in result["reconciliation_adjustments"]
+    ) == result["total_revenue"]
+    assert not extract_segment_table(text.replace("Hedging gains (losses)", "Unidentified"), "2025-12-31")
+    assert not extract_segment_table(text.replace("(127)", "127"), "2025-12-31")
+    assert not extract_segment_table(text.replace("2023 | 2024 | 2025", "2025 | 2024 | 2025"), "2025-12-31")
+    assert not extract_segment_table(text.replace("Revenues: | | |", "Expenses: | | |"), "2025-12-31")

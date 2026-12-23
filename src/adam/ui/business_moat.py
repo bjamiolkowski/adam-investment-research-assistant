@@ -477,7 +477,9 @@ def _segment_data(result: dict) -> dict:
     def signature(table):
         return (table["currency"], table["total_revenue"],
                 tuple(sorted((segment["name"].casefold(), segment["revenue"])
-                             for segment in table["segments"])))
+                             for segment in table["segments"])),
+                tuple(sorted((entry["name"].casefold(), entry["revenue"])
+                             for entry in table.get("reconciliation_adjustments", []))))
 
     if candidates:
         if len({signature(table) for table in candidates}) == 1:
@@ -516,6 +518,11 @@ def _segment_chart(data: dict) -> str:
 
     total = data["total_revenue"]
     currency = data["currency"]
+    adjustments = data.get("reconciliation_adjustments", [])
+    segment_total = sum(segment["revenue"] for segment in segments)
+    # A signed reconciliation is not an operating segment or donut slice.
+    # Percentages describe the plotted nonnegative amounts.
+    chart_total = segment_total if adjustments else total
 
     elements = [
         '<svg xmlns="http://www.w3.org/2000/svg" '
@@ -534,7 +541,7 @@ def _segment_chart(data: dict) -> str:
         color = SEGMENT_COLORS[index % len(SEGMENT_COLORS)]
         revenue = segment["revenue"]
 
-        percentage = revenue / total * 100
+        percentage = revenue / chart_total * 100
         legend.append(
             '<div class="adam-segment-row">'
             f'<span class="adam-segment-dot" '
@@ -546,7 +553,7 @@ def _segment_chart(data: dict) -> str:
             '</div>'
         )
 
-    total_label = _money(total, currency)
+    total_label = _money(chart_total, currency)
 
     elements.extend([
         '<text x="100" y="98" text-anchor="middle" '
@@ -555,7 +562,8 @@ def _segment_chart(data: dict) -> str:
         f'{escape(total_label)}</text>',
         '<text x="100" y="116" text-anchor="middle" '
         'fill="#a7b3c0" font-size="11" '
-        'font-family="Arial, sans-serif">Revenue</text>',
+        'font-family="Arial, sans-serif">'
+        + ("Segment revenue" if adjustments else "Revenue") + '</text>',
         '</svg>',
     ])
 
@@ -571,6 +579,19 @@ def _segment_chart(data: dict) -> str:
         else ""
     )
 
+    reconciliation = ""
+    if adjustments:
+        details = "; ".join(
+            f"{entry['name']}: {entry['revenue']:+,.0f} {currency}"
+            for entry in adjustments
+        )
+        reconciliation = (
+            '<div class="adam-period">'
+            + escape(f"Consolidated revenue: {_money(total, currency)}. "
+                     f"Reconciliation: {details}. Shares exclude adjustments.")
+            + '</div>'
+        )
+
     return (
         '<div class="adam-period">'
         f'FY ended {escape(data["period_end"])}'
@@ -581,7 +602,7 @@ def _segment_chart(data: dict) -> str:
         f'src="data:image/svg+xml;base64,{encoded}"/>'
         '<div class="adam-segment-legend">'
         + "".join(legend)
-        + '</div></div>'
+        + '</div></div>' + reconciliation
     )
 
 
