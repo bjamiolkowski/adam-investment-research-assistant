@@ -54,15 +54,16 @@ orchestrated with LangGraph.
 
 ## Evaluation & Testing
 
-The system includes unit and integration tests,
-alongside a dedicated evaluation benchmark of 24 cases.
+The system includes unit and integration tests and a
+dedicated evaluation benchmark of 24 cases.
 
-| Evaluation area | Cases | Evaluation criteria |
-|---|---:|---|
-| RAG retrieval | 4 | Hit@5, MRR@5, concept coverage |
-| Agent routing | 9 | Agent selection accuracy |
-| End-to-end workflow | 6 | Task execution, concept coverage, source attribution |
-| Reflection | 5 | Error correction and handling missing information |
+| Evaluation area | Passed | Success rate | Metrics |
+|---|---:|---:|---|
+| RAG retrieval | 4/4 | 100% | Hit@5: 1.00, MRR@5: 1.00 |
+| Agent routing | 8/9 | 88.9% | Routing accuracy |
+| End-to-end workflow | 5/6 | 83.3% | Workflow success rate |
+| Reflection | 5/5 | 100% | Reflection success rate |
+| **Overall** | **22/24** | **91.7%** | |
 
 Run unit tests:
 
